@@ -5,8 +5,11 @@ import dev.thaina.myclassbook_api.dto.students.StudentsResponse;
 import dev.thaina.myclassbook_api.dto.students.StudentsUpdateRequest;
 import dev.thaina.myclassbook_api.service.StudentsService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
@@ -40,6 +43,12 @@ public class StudentsController {
                 .buildAndExpand(response.id())
                 .toUri();
         return ResponseEntity.created(location).body(response);
+    }
+
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<List<StudentsResponse>> importCsv(@RequestParam("disciplineId") Long disciplineId,
+                                                            @RequestParam("file") MultipartFile file) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(studentsService.importCsv(disciplineId, file));
     }
 
     @PatchMapping("/{id}")
