@@ -1,0 +1,41 @@
+package dev.thaina.myclassbook_api.mappers;
+
+import dev.thaina.myclassbook_api.dto.disciplines.DisciplinesCreateRequest;
+import dev.thaina.myclassbook_api.dto.disciplines.DisciplinesResponse;
+import dev.thaina.myclassbook_api.dto.disciplines.DisciplinesUpdateRequest;
+import dev.thaina.myclassbook_api.entities.Disciplines;
+import org.springframework.stereotype.Component;
+
+@Component
+public class DisciplinesMapper {
+
+    public Disciplines toEntity(DisciplinesCreateRequest request) {
+        return Disciplines.builder()
+                .discipline(request.discipline())
+                .course(request.course())
+                .codClasse(request.codClass())
+                .build();
+    }
+
+    public DisciplinesResponse toResponse(Disciplines entity) {
+        return new DisciplinesResponse(
+                entity.getId(),
+                entity.getDiscipline(),
+                entity.getCourse(),
+                entity.getCodClasse(),
+                entity.getCreated()
+        );
+    }
+
+    public void updateEntity(Disciplines entity, DisciplinesUpdateRequest request) {
+        if (request.discipline() != null) {
+            entity.setDiscipline(request.discipline());
+        }
+        if (request.course() != null) {
+            entity.setCourse(request.course());
+        }
+        if (request.codClass() != null) {
+            entity.setCodClasse(request.codClass());
+        }
+    }
+}
