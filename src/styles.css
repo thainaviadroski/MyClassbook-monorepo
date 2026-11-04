@@ -1,1 +1,33 @@
-/* You can add global styles to this file, and also import other style files */
+@import 'tailwindcss';
+
+/* Dark mode is driven by the `dark` class on <html> (see ThemeService) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Brand palette: dark blue */
+@theme {
+  --color-brand-50: #f0f5ff;
+  --color-brand-100: #e0eaff;
+  --color-brand-200: #c2d4fe;
+  --color-brand-300: #93b2fb;
+  --color-brand-400: #5f88f5;
+  --color-brand-500: #3b63ec;
+  --color-brand-600: #2747d4;
+  --color-brand-700: #1f37ab;
+  --color-brand-800: #1c2f87;
+  --color-brand-900: #142463;
+  --color-brand-950: #0b1638;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-taupe-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+  }
+}
