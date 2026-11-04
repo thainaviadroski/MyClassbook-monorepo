@@ -4,7 +4,7 @@ import jakarta.validation.constraints.Size;
 
 public record DisciplinesUpdateRequest(
         @Size(min = 1, max = 255) String discipline,
-        @Size(min = 1, max = 255) String course,
+        Long courseId,
         @Size(min = 1, max = 10) String codClass
 ) {
 }

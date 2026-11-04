@@ -32,6 +32,7 @@ public class DisciplinesController {
         return ResponseEntity.ok(disciplinesService.findById(id));
     }
 
+
     @PostMapping
     public ResponseEntity<DisciplinesResponse> create(@RequestBody @Valid DisciplinesCreateRequest request) {
         DisciplinesResponse response = disciplinesService.create(request);

@@ -3,6 +3,7 @@ package dev.thaina.myclassbook_api.entities;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -12,9 +13,9 @@ import java.util.Set;
         name = "disciplines",
         indexes = {
                 @Index(name = "idx_disciplines_discipline", columnList = "discipline"),
-                @Index(name = "idx_disciplines_course", columnList = "course"),
+                @Index(name = "idx_disciplines_course", columnList = "course_id"),
                 @Index(name = "idx_disciplines_cod_class", columnList = "cod_class"),
-                @Index(name = "idx_disciplines_discipline_course", columnList = "discipline ASC, course ASC")
+                @Index(name = "idx_disciplines_discipline_course", columnList = "discipline ASC, course_id ASC")
         }
 )
 public class Disciplines {
@@ -26,11 +27,21 @@ public class Disciplines {
     @Column(name = "discipline")
     private String discipline;
 
-    @Column(name = "course")
-    private String course;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "course_id", nullable = false)
+    private Courses course;
 
     @Column(name = "cod_class")
     private String codClasse;
+
+    @Column(name = "final_grade", precision = 4, scale = 2)
+    private BigDecimal finalGrade;
+
+    @Column(name = "exam_grade", precision = 4, scale = 2)
+    private BigDecimal examGrade;
+
+    @Column(name = "academic_works_grade", precision = 4, scale = 2)
+    private BigDecimal academicWorksGrade;
 
     @Column(name = "created")
     @CreationTimestamp
@@ -52,6 +63,9 @@ public class Disciplines {
         this.discipline = builder.discipline;
         this.course = builder.course;
         this.codClasse = builder.codClasse;
+        this.finalGrade = builder.finalGrade;
+        this.examGrade = builder.examGrade;
+        this.academicWorksGrade = builder.academicWorksGrade;
         this.students = builder.students;
     }
 
@@ -75,11 +89,11 @@ public class Disciplines {
         this.discipline = discipline;
     }
 
-    public String getCourse() {
+    public Courses getCourse() {
         return course;
     }
 
-    public void setCourse(String course) {
+    public void setCourse(Courses course) {
         this.course = course;
     }
 
@@ -89,6 +103,30 @@ public class Disciplines {
 
     public void setCodClasse(String codClasse) {
         this.codClasse = codClasse;
+    }
+
+    public BigDecimal getFinalGrade() {
+        return finalGrade;
+    }
+
+    public void setFinalGrade(BigDecimal finalGrade) {
+        this.finalGrade = finalGrade;
+    }
+
+    public BigDecimal getExamGrade() {
+        return examGrade;
+    }
+
+    public void setExamGrade(BigDecimal examGrade) {
+        this.examGrade = examGrade;
+    }
+
+    public BigDecimal getAcademicWorksGrade() {
+        return academicWorksGrade;
+    }
+
+    public void setAcademicWorksGrade(BigDecimal academicWorksGrade) {
+        this.academicWorksGrade = academicWorksGrade;
     }
 
     public LocalDateTime getCreated() {
@@ -111,8 +149,11 @@ public class Disciplines {
 
         private Long id;
         private String discipline;
-        private String course;
+        private Courses course;
         private String codClasse;
+        private BigDecimal finalGrade;
+        private BigDecimal examGrade;
+        private BigDecimal academicWorksGrade;
         private Set<Students> students = new HashSet<>();
 
         private Builder() {
@@ -128,13 +169,28 @@ public class Disciplines {
             return this;
         }
 
-        public Builder course(String course) {
+        public Builder course(Courses course) {
             this.course = course;
             return this;
         }
 
         public Builder codClasse(String codClasse) {
             this.codClasse = codClasse;
+            return this;
+        }
+
+        public Builder finalGrade(BigDecimal finalGrade) {
+            this.finalGrade = finalGrade;
+            return this;
+        }
+
+        public Builder examGrade(BigDecimal examGrade) {
+            this.examGrade = examGrade;
+            return this;
+        }
+
+        public Builder academicWorksGrade(BigDecimal academicWorksGrade) {
+            this.academicWorksGrade = academicWorksGrade;
             return this;
         }
 

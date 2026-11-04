@@ -1,0 +1,164 @@
+package dev.thaina.myclassbook_api.entities;
+
+import dev.thaina.myclassbook_api.entities.enums.GradeType;
+import jakarta.persistence.*;
+import org.hibernate.annotations.CreationTimestamp;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(
+        name = "grades",
+        indexes = {
+                @Index(name = "idx_grades_student_discipline", columnList = "student_id, discipline_id"),
+                @Index(name = "idx_grades_discipline", columnList = "discipline_id")
+        }
+)
+public class Grades {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "student_id", nullable = false)
+    private Students student;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "discipline_id", nullable = false)
+    private Disciplines discipline;
+
+    @Column(name = "grade", precision = 4, scale = 2, nullable = false)
+    private BigDecimal grade;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type", length = 30)
+    private GradeType type;
+
+    @Column(name = "description")
+    private String description;
+
+    @Column(name = "created")
+    @CreationTimestamp
+    private LocalDateTime created;
+
+    public Grades() {
+    }
+
+    private Grades(Builder builder) {
+        this.id = builder.id;
+        this.student = builder.student;
+        this.discipline = builder.discipline;
+        this.grade = builder.grade;
+        this.type = builder.type;
+        this.description = builder.description;
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Students getStudent() {
+        return student;
+    }
+
+    public void setStudent(Students student) {
+        this.student = student;
+    }
+
+    public Disciplines getDiscipline() {
+        return discipline;
+    }
+
+    public void setDiscipline(Disciplines discipline) {
+        this.discipline = discipline;
+    }
+
+    public BigDecimal getGrade() {
+        return grade;
+    }
+
+    public void setGrade(BigDecimal grade) {
+        this.grade = grade;
+    }
+
+    public GradeType getType() {
+        return type;
+    }
+
+    public void setType(GradeType type) {
+        this.type = type;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public LocalDateTime getCreated() {
+        return created;
+    }
+
+    public void setCreated(LocalDateTime created) {
+        this.created = created;
+    }
+
+    public static class Builder {
+
+        private Long id;
+        private Students student;
+        private Disciplines discipline;
+        private BigDecimal grade;
+        private GradeType type;
+        private String description;
+
+        private Builder() {
+        }
+
+        public Builder id(Long id) {
+            this.id = id;
+            return this;
+        }
+
+        public Builder student(Students student) {
+            this.student = student;
+            return this;
+        }
+
+        public Builder discipline(Disciplines discipline) {
+            this.discipline = discipline;
+            return this;
+        }
+
+        public Builder grade(BigDecimal grade) {
+            this.grade = grade;
+            return this;
+        }
+
+        public Builder type(GradeType type) {
+            this.type = type;
+            return this;
+        }
+
+        public Builder description(String description) {
+            this.description = description;
+            return this;
+        }
+
+        public Grades build() {
+            return new Grades(this);
+        }
+    }
+}
