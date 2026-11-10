@@ -3,6 +3,7 @@ package dev.thaina.myclassbook_api.service;
 import dev.thaina.myclassbook_api.dto.courses.CoursesCreateRequest;
 import dev.thaina.myclassbook_api.dto.courses.CoursesResponse;
 import dev.thaina.myclassbook_api.dto.courses.CoursesUpdateRequest;
+import dev.thaina.myclassbook_api.dto.courses.CoursesWithDisciplinesResponse;
 import dev.thaina.myclassbook_api.entities.Courses;
 import dev.thaina.myclassbook_api.exceptions.ResourceNotFoundException;
 import dev.thaina.myclassbook_api.mappers.CoursesMapper;
@@ -24,10 +25,10 @@ public class CoursesService {
     }
 
     @Transactional(readOnly = true)
-    public List<CoursesResponse> findAll() {
+    public List<CoursesWithDisciplinesResponse> findAll() {
         return coursesRepository.findAll()
                 .stream()
-                .map(coursesMapper::toResponse)
+                .map(coursesMapper::toResponseWithDisciplines)
                 .toList();
     }
 

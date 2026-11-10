@@ -3,6 +3,7 @@ package dev.thaina.myclassbook_api.controllers;
 import dev.thaina.myclassbook_api.dto.courses.CoursesCreateRequest;
 import dev.thaina.myclassbook_api.dto.courses.CoursesResponse;
 import dev.thaina.myclassbook_api.dto.courses.CoursesUpdateRequest;
+import dev.thaina.myclassbook_api.dto.courses.CoursesWithDisciplinesResponse;
 import dev.thaina.myclassbook_api.service.CoursesService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -23,7 +24,7 @@ public class CoursesController {
     }
 
     @GetMapping
-    public ResponseEntity<List<CoursesResponse>> findAll() {
+    public ResponseEntity<List<CoursesWithDisciplinesResponse>> findAll() {
         return ResponseEntity.ok(coursesService.findAll());
     }
 
