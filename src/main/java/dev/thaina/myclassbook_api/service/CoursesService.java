@@ -8,6 +8,8 @@ import dev.thaina.myclassbook_api.entities.Courses;
 import dev.thaina.myclassbook_api.exceptions.ResourceNotFoundException;
 import dev.thaina.myclassbook_api.mappers.CoursesMapper;
 import dev.thaina.myclassbook_api.repositories.CoursesRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +17,8 @@ import java.util.List;
 
 @Service
 public class CoursesService {
+
+    private static final Logger log = LoggerFactory.getLogger(CoursesService.class);
 
     private final CoursesRepository coursesRepository;
     private final CoursesMapper coursesMapper;
@@ -26,37 +30,48 @@ public class CoursesService {
 
     @Transactional(readOnly = true)
     public List<CoursesWithDisciplinesResponse> findAll() {
-        return coursesRepository.findAll()
+        List<CoursesWithDisciplinesResponse> courses = coursesRepository.findAll()
                 .stream()
                 .map(coursesMapper::toResponseWithDisciplines)
                 .toList();
+        log.info("event=COURSES_LISTED count={}", courses.size());
+        return courses;
     }
 
     @Transactional(readOnly = true)
     public CoursesResponse findById(Long id) {
-        return coursesMapper.toResponse(getCourse(id));
+        CoursesResponse course = coursesMapper.toResponse(getCourse(id));
+        log.info("event=COURSE_VIEWED courseId={}", id);
+        return course;
     }
 
     @Transactional
     public CoursesResponse create(CoursesCreateRequest request) {
-        Courses course = coursesMapper.toEntity(request);
-        return coursesMapper.toResponse(coursesRepository.save(course));
+        Courses course = coursesRepository.save(coursesMapper.toEntity(request));
+        log.info("event=COURSE_CREATED courseId={}", course.getId());
+        return coursesMapper.toResponse(course);
     }
 
     @Transactional
     public CoursesResponse update(Long id, CoursesUpdateRequest request) {
         Courses course = getCourse(id);
         coursesMapper.updateEntity(course, request);
-        return coursesMapper.toResponse(coursesRepository.saveAndFlush(course));
+        CoursesResponse response = coursesMapper.toResponse(coursesRepository.saveAndFlush(course));
+        log.info("event=COURSE_UPDATED courseId={}", id);
+        return response;
     }
 
     @Transactional
     public void delete(Long id) {
         coursesRepository.delete(getCourse(id));
+        log.info("event=COURSE_DELETED courseId={}", id);
     }
 
     private Courses getCourse(Long id) {
         return coursesRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Course not found with id " + id));
+                .orElseThrow(() -> {
+                    log.warn("event=COURSE_NOT_FOUND courseId={}", id);
+                    return new ResourceNotFoundException("Course not found with id " + id);
+                });
     }
 }

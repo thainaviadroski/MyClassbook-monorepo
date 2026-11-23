@@ -9,6 +9,8 @@ import dev.thaina.myclassbook_api.exceptions.ResourceNotFoundException;
 import dev.thaina.myclassbook_api.mappers.DisciplinesMapper;
 import dev.thaina.myclassbook_api.repositories.CoursesRepository;
 import dev.thaina.myclassbook_api.repositories.DisciplinesRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +18,8 @@ import java.util.List;
 
 @Service
 public class DisciplinesService {
+
+    private static final Logger log = LoggerFactory.getLogger(DisciplinesService.class);
 
     private final DisciplinesRepository disciplinesRepository;
     private final DisciplinesMapper disciplinesMapper;
@@ -30,21 +34,27 @@ public class DisciplinesService {
 
     @Transactional(readOnly = true)
     public List<DisciplinesResponse> findAll() {
-        return disciplinesRepository.findAll()
+        List<DisciplinesResponse> disciplines = disciplinesRepository.findAll()
                 .stream()
                 .map(disciplinesMapper::toResponse)
                 .toList();
+        log.info("event=DISCIPLINES_LISTED count={}", disciplines.size());
+        return disciplines;
     }
 
     @Transactional(readOnly = true)
     public DisciplinesResponse findById(Long id) {
-        return disciplinesMapper.toResponse(getDiscipline(id));
+        DisciplinesResponse discipline = disciplinesMapper.toResponse(getDiscipline(id));
+        log.info("event=DISCIPLINE_VIEWED disciplineId={}", id);
+        return discipline;
     }
 
     @Transactional
     public DisciplinesResponse create(DisciplinesCreateRequest request) {
-        Disciplines discipline = disciplinesMapper.toEntity(request, getCourse(request.courseId()));
-        return disciplinesMapper.toResponse(disciplinesRepository.save(discipline));
+        Disciplines discipline = disciplinesRepository.save(
+                disciplinesMapper.toEntity(request, getCourse(request.courseId())));
+        log.info("event=DISCIPLINE_CREATED disciplineId={} courseId={}", discipline.getId(), request.courseId());
+        return disciplinesMapper.toResponse(discipline);
     }
 
     @Transactional
@@ -54,21 +64,29 @@ public class DisciplinesService {
         if (request.courseId() != null) {
             discipline.setCourse(getCourse(request.courseId()));
         }
+        log.info("event=DISCIPLINE_UPDATED disciplineId={} newCourseId={}", id, request.courseId());
         return disciplinesMapper.toResponse(discipline);
     }
 
     @Transactional
     public void delete(Long id) {
         disciplinesRepository.delete(getDiscipline(id));
+        log.info("event=DISCIPLINE_DELETED disciplineId={}", id);
     }
 
     private Disciplines getDiscipline(Long id) {
         return disciplinesRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Discipline not found with id " + id));
+                .orElseThrow(() -> {
+                    log.warn("event=DISCIPLINE_NOT_FOUND disciplineId={}", id);
+                    return new ResourceNotFoundException("Discipline not found with id " + id);
+                });
     }
 
     private Courses getCourse(Long id) {
         return coursesRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Course not found with id " + id));
+                .orElseThrow(() -> {
+                    log.warn("event=COURSE_NOT_FOUND courseId={}", id);
+                    return new ResourceNotFoundException("Course not found with id " + id);
+                });
     }
 }

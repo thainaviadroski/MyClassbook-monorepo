@@ -17,6 +17,10 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
+
 logging:
   level:
     dev.thaina.myclassbook_api: DEBUG

@@ -10,6 +10,8 @@ import dev.thaina.myclassbook_api.exceptions.ResourceNotFoundException;
 import dev.thaina.myclassbook_api.mappers.StudentsMapper;
 import dev.thaina.myclassbook_api.repositories.DisciplinesRepository;
 import dev.thaina.myclassbook_api.repositories.StudentsRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,6 +28,8 @@ import java.util.Map;
 @Service
 public class StudentsService {
 
+    private static final Logger log = LoggerFactory.getLogger(StudentsService.class);
+
     private final StudentsRepository studentsRepository;
     private final StudentsMapper studentsMapper;
     private final DisciplinesRepository disciplinesRepository;
@@ -39,29 +43,45 @@ public class StudentsService {
 
     @Transactional(readOnly = true)
     public List<StudentsResponse> findAll() {
-        return studentsRepository.findAll()
+        List<StudentsResponse> students = studentsRepository.findAll()
                 .stream()
                 .map(studentsMapper::toResponse)
                 .toList();
+        log.info("event=STUDENTS_LISTED count={}", students.size());
+        return students;
     }
 
     @Transactional(readOnly = true)
     public StudentsResponse findById(Long id) {
-        return studentsMapper.toResponse(getStudent(id));
+        StudentsResponse student = studentsMapper.toResponse(getStudent(id));
+        log.info("event=STUDENT_VIEWED studentId={}", id);
+        return student;
     }
 
     @Transactional
     public StudentsResponse create(StudentsCreateRequest request) {
-        Students student = studentsMapper.toEntity(request);
-        return studentsMapper.toResponse(studentsRepository.save(student));
+        Students student = studentsRepository.save(studentsMapper.toEntity(request));
+        log.info("event=STUDENT_CREATED studentId={}", student.getId());
+        return studentsMapper.toResponse(student);
     }
 
     @Transactional
     public List<StudentsResponse> importCsv(Long disciplineId, MultipartFile file) {
+        log.info("event=STUDENTS_IMPORT_STARTED disciplineId={} fileSizeBytes={}",
+                disciplineId, file == null ? 0 : file.getSize());
         Disciplines discipline = disciplinesRepository.findById(disciplineId)
-                .orElseThrow(() -> new ResourceNotFoundException("Discipline not found with id " + disciplineId));
+                .orElseThrow(() -> {
+                    log.warn("event=DISCIPLINE_NOT_FOUND disciplineId={}", disciplineId);
+                    return new ResourceNotFoundException("Discipline not found with id " + disciplineId);
+                });
 
-        Map<String, String> namesByRa = readCsv(file);
+        Map<String, String> namesByRa;
+        try {
+            namesByRa = readCsv(file);
+        } catch (InvalidFileException ex) {
+            log.warn("event=STUDENTS_IMPORT_REJECTED disciplineId={} reason=\"{}\"", disciplineId, ex.getMessage());
+            throw ex;
+        }
         List<Students> students = saveStudents(discipline, namesByRa);
 
         return students.stream()
@@ -116,7 +136,6 @@ public class StudentsService {
     }
 
     private List<Students> saveStudents(Disciplines discipline, Map<String, String> namesByRa) {
-        // Students already registered (matched by RA) are reused instead of duplicated
         Map<String, Students> studentsByRa = new LinkedHashMap<>();
         for (Students existing : studentsRepository.findByRaIn(namesByRa.keySet())) {
             studentsByRa.putIfAbsent(existing.getRa(), existing);
@@ -128,6 +147,7 @@ public class StudentsService {
                 newStudents.add(studentsMapper.toEntity(new StudentsCreateRequest(name, ra)));
             }
         });
+        int reusedCount = studentsByRa.size();
         studentsRepository.saveAll(newStudents)
                 .forEach(saved -> studentsByRa.put(saved.getRa(), saved));
 
@@ -135,6 +155,8 @@ public class StudentsService {
                 .map(studentsByRa::get)
                 .toList();
         discipline.getStudents().addAll(students);
+        log.info("event=STUDENTS_IMPORTED disciplineId={} total={} created={} reused={}",
+                discipline.getId(), students.size(), newStudents.size(), reusedCount);
         return students;
     }
 
@@ -142,12 +164,14 @@ public class StudentsService {
     public StudentsResponse update(Long id, StudentsUpdateRequest request) {
         Students student = getStudent(id);
         studentsMapper.updateEntity(student, request);
+        log.info("event=STUDENT_UPDATED studentId={}", id);
         return studentsMapper.toResponse(student);
     }
 
     @Transactional
     public void delete(Long id) {
         studentsRepository.delete(getStudent(id));
+        log.info("event=STUDENT_DELETED studentId={}", id);
     }
 
     private void validateRow(int lineNumber, String ra, String name) {
@@ -172,6 +196,9 @@ public class StudentsService {
 
     private Students getStudent(Long id) {
         return studentsRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found with id " + id));
+                .orElseThrow(() -> {
+                    log.warn("event=STUDENT_NOT_FOUND studentId={}", id);
+                    return new ResourceNotFoundException("Student not found with id " + id);
+                });
     }
 }

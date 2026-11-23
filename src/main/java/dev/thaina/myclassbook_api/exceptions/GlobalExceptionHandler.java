@@ -101,6 +101,11 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message,
                                                 HttpServletRequest request, Map<String, String> fields) {
+        if (status.is4xxClientError()) {
+            log.warn("event=REQUEST_REJECTED status={} path={} reason=\"{}\" fields={}",
+                    status.value(), request.getRequestURI(), stripLineBreaks(message),
+                    fields == null ? "[]" : fields.keySet());
+        }
         ErrorResponse body = new ErrorResponse(
                 LocalDateTime.now(),
                 status.value(),
@@ -110,5 +115,10 @@ public class GlobalExceptionHandler {
                 fields
         );
         return ResponseEntity.status(status).body(body);
+    }
+
+    // Messages may echo client input; keep each event on a single log line
+    private String stripLineBreaks(String value) {
+        return value == null ? null : value.replaceAll("[\\r\\n]", " ");
     }
 }
