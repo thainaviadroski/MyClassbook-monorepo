@@ -18,6 +18,7 @@ export class Navbar {
 
   protected readonly links: NavLink[] = [
     { path: '/dashboard', label: 'Dashboard' },
+    { path: '/courses', label: 'Courses' },
     { path: '/disciplines', label: 'Disciplines' },
     { path: '/students', label: 'Students' },
     { path: '/notes', label: 'Grades' },

@@ -1,5 +1,5 @@
-/** NotesResponse */
-export interface Note {
+/** GradesResponse */
+export interface Grade {
   id: number;
   studentId: number;
   studentName: string;
@@ -11,8 +11,8 @@ export interface Note {
   created: string;
 }
 
-/** NotesCreateRequest */
-export interface NoteCreateRequest {
+/** GradesCreateRequest */
+export interface GradeCreateRequest {
   studentId: number;
   disciplineId: number;
   /** 0 to 10 */
@@ -21,11 +21,11 @@ export interface NoteCreateRequest {
   description?: string;
 }
 
-/** NotesUpdateRequest (PATCH, all fields optional) */
-export type NoteUpdateRequest = Partial<Pick<NoteCreateRequest, 'grade' | 'description'>>;
+/** GradesUpdateRequest (PATCH, all fields optional) */
+export type GradeUpdateRequest = Partial<Pick<GradeCreateRequest, 'grade' | 'description'>>;
 
-/** Query params for GET /api/v1/notes */
-export interface NoteFilter {
+/** Query params for GET /api/v1/grades */
+export interface GradeFilter {
   studentId?: number;
   disciplineId?: number;
 }

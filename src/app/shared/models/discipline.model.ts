@@ -2,6 +2,7 @@
 export interface Discipline {
   id: number;
   discipline: string;
+  courseId: number;
   course: string;
   codClass: string;
   /** ISO 8601 date-time */
@@ -12,8 +13,7 @@ export interface Discipline {
 export interface DisciplineCreateRequest {
   /** max 255 */
   discipline: string;
-  /** max 255 */
-  course: string;
+  courseId: number;
   /** max 10 */
   codClass: string;
 }

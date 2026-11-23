@@ -1,0 +1,38 @@
+@if (visible()) {
+  <nav aria-label="Breadcrumb" class="mb-6">
+    <ol class="flex flex-wrap items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
+      @for (crumb of crumbs(); track $index; let first = $first, last = $last) {
+        <li class="flex items-center gap-1.5">
+          @if (!first) {
+            <span
+              class="size-4 shrink-0 bg-current text-slate-400 mask-[url(/icons/chevron-right.svg)] mask-contain mask-center mask-no-repeat dark:text-slate-600"
+              aria-hidden="true"
+            ></span>
+          }
+
+          @if (crumb.url && !last) {
+            <a
+              [routerLink]="crumb.url"
+              class="flex items-center gap-1.5 rounded-md px-1 py-0.5 transition-colors hover:text-brand-600 focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:text-brand-300"
+            >
+              @if (first && showHome()) {
+                <span
+                  class="size-4 shrink-0 bg-current mask-[url(/icons/home.svg)] mask-contain mask-center mask-no-repeat"
+                  aria-hidden="true"
+                ></span>
+              }
+              {{ crumb.label }}
+            </a>
+          } @else {
+            <span
+              class="max-w-60 truncate px-1 py-0.5 font-medium text-slate-900 dark:text-slate-100"
+              [attr.aria-current]="last ? 'page' : null"
+            >
+              {{ crumb.label }}
+            </span>
+          }
+        </li>
+      }
+    </ol>
+  </nav>
+}

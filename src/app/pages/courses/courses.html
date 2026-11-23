@@ -1,0 +1,74 @@
+<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+  <div>
+    <h1 class="text-2xl font-bold">Courses</h1>
+    <p class="text-sm text-slate-500 dark:text-slate-400">Manage the courses and their universities.</p>
+  </div>
+
+  <a
+    routerLink="new"
+    class="inline-flex items-center rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+  >
+    New course
+  </a>
+</div>
+
+@if (store.error(); as error) {
+  <div
+    role="alert"
+    class="mb-4 flex items-center justify-between gap-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+  >
+    <span>{{ error }}</span>
+    <button type="button" (click)="store.load()" class="font-medium underline">Retry</button>
+  </div>
+}
+
+<div
+  class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
+>
+  <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
+    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
+      <tr>
+        <th scope="col" class="px-4 py-3">Course</th>
+        <th scope="col" class="px-4 py-3">University</th>
+        <th scope="col" class="px-4 py-3 text-right">Disciplines</th>
+        <th scope="col" class="px-4 py-3">Created by</th>
+        <th scope="col" class="px-4 py-3">Created</th>
+        <th scope="col" class="px-4 py-3"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+      @if (store.loading() && store.courses().length === 0) {
+        <tr>
+          <td colspan="6" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Loading…</td>
+        </tr>
+      } @else {
+        @for (course of store.courses(); track course.id) {
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+            <td class="px-4 py-3 font-medium">{{ course.course }}</td>
+            <td class="px-4 py-3">{{ course.university }}</td>
+            <td class="px-4 py-3 text-right tabular-nums">{{ course.disciplines.length }}</td>
+            <td class="px-4 py-3">{{ course.createBy }}</td>
+            <td class="whitespace-nowrap px-4 py-3">{{ course.created | date: 'short' }}</td>
+            <td class="px-4 py-3 text-right">
+              <a
+                [routerLink]="[course.id, 'edit']"
+                class="rounded-md px-2 py-1 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-white/5"
+              >
+                Edit
+              </a>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="6" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+              No courses yet.
+            </td>
+          </tr>
+        }
+      }
+    </tbody>
+  </table>
+</div>
+
+<!-- Child routes (/courses/new, /courses/:id/edit) render the modal here. -->
+<router-outlet />
