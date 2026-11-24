@@ -15,6 +15,7 @@ import java.util.Set;
                 @Index(name = "idx_disciplines_discipline", columnList = "discipline"),
                 @Index(name = "idx_disciplines_course", columnList = "course_id"),
                 @Index(name = "idx_disciplines_cod_class", columnList = "cod_class"),
+                @Index(name = "idx_disciplines_academic_term", columnList = "academic_term"),
                 @Index(name = "idx_disciplines_discipline_course", columnList = "discipline ASC, course_id ASC")
         }
 )
@@ -33,6 +34,9 @@ public class Disciplines {
 
     @Column(name = "cod_class")
     private String codClasse;
+
+    @Column(name = "academic_term", length = 6)
+    private String academicTerm;
 
     @Column(name = "final_grade", precision = 4, scale = 2)
     private BigDecimal finalGrade;
@@ -63,6 +67,7 @@ public class Disciplines {
         this.discipline = builder.discipline;
         this.course = builder.course;
         this.codClasse = builder.codClasse;
+        this.academicTerm = builder.academicTerm;
         this.finalGrade = builder.finalGrade;
         this.examGrade = builder.examGrade;
         this.academicWorksGrade = builder.academicWorksGrade;
@@ -103,6 +108,14 @@ public class Disciplines {
 
     public void setCodClasse(String codClasse) {
         this.codClasse = codClasse;
+    }
+
+    public String getAcademicTerm() {
+        return academicTerm;
+    }
+
+    public void setAcademicTerm(String academicTerm) {
+        this.academicTerm = academicTerm;
     }
 
     public BigDecimal getFinalGrade() {
@@ -151,6 +164,7 @@ public class Disciplines {
         private String discipline;
         private Courses course;
         private String codClasse;
+        private String academicTerm;
         private BigDecimal finalGrade;
         private BigDecimal examGrade;
         private BigDecimal academicWorksGrade;
@@ -176,6 +190,11 @@ public class Disciplines {
 
         public Builder codClasse(String codClasse) {
             this.codClasse = codClasse;
+            return this;
+        }
+
+        public Builder academicTerm(String academicTerm) {
+            this.academicTerm = academicTerm;
             return this;
         }
 

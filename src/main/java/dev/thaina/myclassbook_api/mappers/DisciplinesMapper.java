@@ -15,6 +15,10 @@ public class DisciplinesMapper {
                 .discipline(request.discipline())
                 .course(course)
                 .codClasse(request.codClass())
+                .academicTerm(request.academicTerm())
+                .finalGrade(request.finalGrade())
+                .examGrade(request.examGrade())
+                .academicWorksGrade(request.academicWorksGrade())
                 .build();
     }
 
@@ -25,6 +29,10 @@ public class DisciplinesMapper {
                 entity.getCourse().getId(),
                 entity.getCourse().getCourse(),
                 entity.getCodClasse(),
+                entity.getAcademicTerm(),
+                entity.getFinalGrade(),
+                entity.getExamGrade(),
+                entity.getAcademicWorksGrade(),
                 entity.getCreated()
         );
     }
@@ -35,6 +43,18 @@ public class DisciplinesMapper {
         }
         if (request.codClass() != null) {
             entity.setCodClasse(request.codClass());
+        }
+        if (request.academicTerm() != null) {
+            entity.setAcademicTerm(request.academicTerm());
+        }
+        if (request.finalGrade() != null) {
+            entity.setFinalGrade(request.finalGrade());
+        }
+        if (request.examGrade() != null) {
+            entity.setExamGrade(request.examGrade());
+        }
+        if (request.academicWorksGrade() != null) {
+            entity.setAcademicWorksGrade(request.academicWorksGrade());
         }
     }
 }
