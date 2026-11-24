@@ -13,8 +13,10 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router } from '@angular/router';
 import { Observable } from 'rxjs';
 
+import { Skeleton } from '../../../components/skeleton/skeleton';
 import { CourseService } from '../../../services';
-import { Course } from '../../../shared/models';
+import { Course, CourseUpdateRequest } from '../../../shared/models';
+import { notBlank } from '../../../shared/validators/not-blank.validator';
 import { CoursesStore } from '../courses.store';
 
 /**
@@ -24,7 +26,7 @@ import { CoursesStore } from '../courses.store';
  */
 @Component({
   selector: 'app-course-form-modal',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, Skeleton],
   templateUrl: './course-form-modal.html',
 })
 export class CourseFormModal {
@@ -44,10 +46,13 @@ export class CourseFormModal {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   protected readonly form = this.fb.group({
-    course: ['', [Validators.required, Validators.maxLength(255)]],
-    university: ['', [Validators.required, Validators.maxLength(255)]],
-    createBy: ['', [Validators.required, Validators.maxLength(255)]],
+    course: ['', [notBlank, Validators.maxLength(255)]],
+    university: ['', [notBlank, Validators.maxLength(255)]],
+    createBy: ['', [notBlank, Validators.maxLength(255)]],
   });
+
+  /** The course as loaded, to send only the changed fields on PATCH. */
+  private original: Course | null = null;
 
   constructor() {
     afterNextRender(() => this.dialog().nativeElement.showModal());
@@ -56,6 +61,7 @@ export class CourseFormModal {
     effect((onCleanup) => {
       const id = this.id();
       this.error.set(null);
+      this.original = null;
       this.form.reset();
 
       const createBy = this.form.controls.createBy;
@@ -69,6 +75,7 @@ export class CourseFormModal {
       this.loading.set(true);
       const sub = this.courseService.findById(Number(id)).subscribe({
         next: (course) => {
+          this.original = course;
           this.form.patchValue(course);
           this.loading.set(false);
         },
@@ -87,12 +94,28 @@ export class CourseFormModal {
       return;
     }
 
-    const { course, university, createBy } = this.form.getRawValue();
-    const id = this.id();
-    const request$: Observable<Course> =
-      id === undefined
-        ? this.courseService.create({ course, university, createBy })
-        : this.courseService.update(Number(id), { course, university });
+    const raw = this.form.getRawValue();
+    const course = raw.course.trim();
+    const university = raw.university.trim();
+    const createBy = raw.createBy.trim();
+
+    let request$: Observable<Course>;
+    if (this.id() === undefined) {
+      request$ = this.courseService.create({ course, university, createBy });
+    } else if (this.original) {
+      // PATCH: only what changed. `createBy` is not part of CoursesUpdateRequest.
+      const changes: CourseUpdateRequest = {};
+      if (course !== this.original.course) changes.course = course;
+      if (university !== this.original.university) changes.university = university;
+
+      if (Object.keys(changes).length === 0) {
+        this.close();
+        return;
+      }
+      request$ = this.courseService.update(this.original.id, changes);
+    } else {
+      return; // Still loading or failed to load: nothing to update.
+    }
 
     this.saving.set(true);
     this.error.set(null);

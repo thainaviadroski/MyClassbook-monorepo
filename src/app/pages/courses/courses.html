@@ -25,7 +25,10 @@
 <div
   class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
 >
-  <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
+  <table
+    [attr.aria-busy]="store.loading()"
+    class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800"
+  >
     <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
       <tr>
         <th scope="col" class="px-4 py-3">Course</th>
@@ -38,13 +41,32 @@
     </thead>
     <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
       @if (store.loading() && store.courses().length === 0) {
-        <tr>
-          <td colspan="6" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Loading…</td>
-        </tr>
+        @for (row of skeletonRows; track $index; let first = $first) {
+          <tr>
+            <td class="px-4 py-3">
+              @if (first) {
+                <span class="sr-only">Loading courses…</span>
+              }
+              <app-skeleton class="h-4" [class]="row.course" />
+            </td>
+            <td class="px-4 py-3"><app-skeleton class="h-4" [class]="row.university" /></td>
+            <td class="px-4 py-3"><app-skeleton class="ml-auto h-4 w-6" /></td>
+            <td class="px-4 py-3"><app-skeleton class="h-4 w-24" /></td>
+            <td class="px-4 py-3"><app-skeleton class="h-4 w-28" /></td>
+            <td class="px-4 py-3"><app-skeleton class="ml-auto h-6 w-10" /></td>
+          </tr>
+        }
       } @else {
         @for (course of store.courses(); track course.id) {
           <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-            <td class="px-4 py-3 font-medium">{{ course.course }}</td>
+            <td class="px-4 py-3 font-medium">
+              <a
+                [routerLink]="[course.id]"
+                class="text-brand-600 hover:underline dark:text-brand-300"
+              >
+                {{ course.course }}
+              </a>
+            </td>
             <td class="px-4 py-3">{{ course.university }}</td>
             <td class="px-4 py-3 text-right tabular-nums">{{ course.disciplines.length }}</td>
             <td class="px-4 py-3">{{ course.createBy }}</td>
