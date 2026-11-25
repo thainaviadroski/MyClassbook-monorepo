@@ -33,10 +33,10 @@ public class Grades {
     private BigDecimal grade;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "type", length = 30)
+    @Column(name = "type", length = 30, nullable = false)
     private GradeType type;
 
-    @Column(name = "description")
+    @Column(name = "description", length = 100)
     private String description;
 
     @Column(name = "created")

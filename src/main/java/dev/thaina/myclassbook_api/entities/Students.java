@@ -29,6 +29,10 @@ public class Students {
     @ManyToMany(mappedBy = "students")
     private Set<Disciplines> disciplines = new HashSet<>();
 
+    // A student has grades in each discipline they are enrolled in (see Grades)
+    @OneToMany(mappedBy = "student")
+    private Set<Grades> grades = new HashSet<>();
+
     public Students() {
     }
 
@@ -81,6 +85,14 @@ public class Students {
 
     public void setDisciplines(Set<Disciplines> disciplines) {
         this.disciplines = disciplines;
+    }
+
+    public Set<Grades> getGrades() {
+        return grades;
+    }
+
+    public void setGrades(Set<Grades> grades) {
+        this.grades = grades;
     }
 
     public static class Builder {

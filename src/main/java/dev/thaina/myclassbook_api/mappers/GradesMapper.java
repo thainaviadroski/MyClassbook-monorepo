@@ -16,6 +16,7 @@ public class GradesMapper {
                 .student(student)
                 .discipline(discipline)
                 .grade(request.grade())
+                .type(request.type())
                 .description(request.description())
                 .build();
     }
@@ -28,6 +29,7 @@ public class GradesMapper {
                 entity.getDiscipline().getId(),
                 entity.getDiscipline().getDiscipline(),
                 entity.getGrade(),
+                entity.getType(),
                 entity.getDescription(),
                 entity.getCreated()
         );
@@ -36,6 +38,9 @@ public class GradesMapper {
     public void updateEntity(Grades entity, GradesUpdateRequest request) {
         if (request.grade() != null) {
             entity.setGrade(request.grade());
+        }
+        if (request.type() != null) {
+            entity.setType(request.type());
         }
         if (request.description() != null) {
             entity.setDescription(request.description());

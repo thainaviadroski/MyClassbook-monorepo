@@ -1,21 +1,13 @@
 package dev.thaina.myclassbook_api.dto.disciplines;
 
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-
-import java.math.BigDecimal;
 
 public record DisciplinesUpdateRequest(
         @Size(min = 1, max = 255) String discipline,
         Long courseId,
         @Size(min = 1, max = 10) String codClass,
         @Pattern(regexp = "^\\d{4}/[12]$", message = "academicTerm must follow the format YYYY/S (e.g. 2026/2)")
-        String academicTerm,
-        @DecimalMin("0.00") @DecimalMax("10.00") @Digits(integer = 2, fraction = 2) BigDecimal finalGrade,
-        @DecimalMin("0.00") @DecimalMax("10.00") @Digits(integer = 2, fraction = 2) BigDecimal examGrade,
-        @DecimalMin("0.00") @DecimalMax("10.00") @Digits(integer = 2, fraction = 2) BigDecimal academicWorksGrade
+        String academicTerm
 ) {
 }
