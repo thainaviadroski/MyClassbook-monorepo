@@ -1,5 +1,5 @@
 @if (visible()) {
-  <nav aria-label="Breadcrumb" class="mb-6">
+  <nav aria-label="Caminho de navegação" class="mb-6">
     <ol class="flex flex-wrap items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
       @for (crumb of crumbs(); track $index; let first = $first, last = $last) {
         <li class="flex items-center gap-1.5">

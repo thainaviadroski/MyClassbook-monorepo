@@ -1,4 +1,5 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { Component, LOCALE_ID, computed, inject, input, output, signal } from '@angular/core';
 
 export interface RejectedFile {
   file: File;
@@ -8,11 +9,17 @@ export interface RejectedFile {
 
 @Component({
   selector: 'app-drag-zone-file',
-  imports: [],
+  imports: [DecimalPipe],
   templateUrl: './drag-zone-file.html',
   styleUrl: './drag-zone-file.css',
 })
 export class DragZoneFile {
+  private readonly locale = inject(LOCALE_ID);
+  private readonly sizeFormatter = new Intl.NumberFormat(this.locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+
   /**
    * Accepted types. Supports extensions ('.pdf'), MIME types ('application/pdf')
    * and wildcards ('image/*'). Empty array accepts everything.
@@ -108,8 +115,8 @@ export class DragZoneFile {
 
   protected formatSize(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes < 1024 * 1024) return `${this.sizeFormatter.format(bytes / 1024)} KB`;
+    return `${this.sizeFormatter.format(bytes / (1024 * 1024))} MB`;
   }
 
   private handleFiles(incoming: File[]): void {
@@ -161,7 +168,7 @@ export class DragZoneFile {
       return {
         file,
         reason: 'size',
-        message: `"${file.name}" excede o tamanho máximo de ${maxMb} MB.`,
+        message: `"${file.name}" excede o tamanho máximo de ${maxMb.toLocaleString(this.locale)} MB.`,
       };
     }
 

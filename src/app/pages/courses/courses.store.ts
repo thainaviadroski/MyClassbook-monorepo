@@ -25,7 +25,7 @@ export class CoursesStore {
         this.loading.set(false);
       },
       error: () => {
-        this.error.set('Could not load courses. Try again later.');
+        this.error.set('Não foi possível carregar os cursos. Tente novamente mais tarde.');
         this.loading.set(false);
       },
     });

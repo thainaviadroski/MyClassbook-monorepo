@@ -102,9 +102,9 @@ export class DisciplineFormModal {
 
   /** Grade fields, in the order they appear in the form. */
   protected readonly gradeFields = [
-    { name: 'examGrade', label: 'Exam grade' },
-    { name: 'academicWorksGrade', label: 'Academic works grade' },
-    { name: 'finalGrade', label: 'Final grade' },
+    { name: 'examGrade', label: 'Nota da prova' },
+    { name: 'academicWorksGrade', label: 'Nota dos trabalhos' },
+    { name: 'finalGrade', label: 'Nota final' },
   ] as const;
 
   constructor() {
@@ -114,7 +114,7 @@ export class DisciplineFormModal {
     this.courseService.findAll().subscribe({
       next: (courses) =>
         this.courses.set([...courses].sort((a, b) => a.course.localeCompare(b.course))),
-      error: () => this.error.set('Could not load the courses.'),
+      error: () => this.error.set('Não foi possível carregar os cursos.'),
     });
 
     // (Re)load whenever the discipline changes, e.g. .../1/edit -> .../2/edit.
@@ -152,7 +152,7 @@ export class DisciplineFormModal {
           this.loading.set(false);
         },
         error: () => {
-          this.error.set('Discipline not found.');
+          this.error.set('Disciplina não encontrada.');
           this.loading.set(false);
         },
       });
@@ -216,7 +216,7 @@ export class DisciplineFormModal {
       },
       error: () => {
         this.saving.set(false);
-        this.error.set('Could not save the discipline. Try again.');
+        this.error.set('Não foi possível salvar a disciplina. Tente novamente.');
       },
     });
   }

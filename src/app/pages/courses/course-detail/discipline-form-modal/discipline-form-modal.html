@@ -8,12 +8,12 @@
   <form [formGroup]="form" (ngSubmit)="save()" class="flex flex-col gap-5 p-6" novalidate>
     <div class="flex items-start justify-between gap-4">
       <h2 id="discipline-form-title" class="text-lg font-semibold">
-        {{ isEdit() ? 'Edit discipline' : 'New discipline' }}
+        {{ isEdit() ? 'Editar disciplina' : 'Nova disciplina' }}
       </h2>
       <button
         type="button"
         (click)="close()"
-        aria-label="Close"
+        aria-label="Fechar"
         class="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
       >
         <span
@@ -34,7 +34,7 @@
 
     @if (loading()) {
       <div aria-busy="true" class="flex flex-col gap-5">
-        <span class="sr-only">Loading discipline…</span>
+        <span class="sr-only">Carregando disciplina…</span>
         @for (label of ['w-20', 'w-24', 'w-16', 'w-28', 'w-16']; track $index) {
           <div class="flex flex-col gap-1.5">
             <app-skeleton class="h-4" [class]="label" />
@@ -44,7 +44,7 @@
       </div>
     } @else {
       <div class="flex flex-col gap-1.5">
-        <label for="discipline-name" class="text-sm font-medium">Discipline</label>
+        <label for="discipline-name" class="text-sm font-medium">Disciplina</label>
         <input
           id="discipline-name"
           formControlName="discipline"
@@ -53,12 +53,12 @@
           class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
         />
         @if (showError('discipline')) {
-          <span class="text-xs text-red-600 dark:text-red-400">Discipline is required.</span>
+          <span class="text-xs text-red-600 dark:text-red-400">Informe a disciplina.</span>
         }
       </div>
 
       <div class="flex flex-col gap-1.5">
-        <label for="discipline-cod-class" class="text-sm font-medium">Class code</label>
+        <label for="discipline-cod-class" class="text-sm font-medium">Código da turma</label>
         <input
           id="discipline-cod-class"
           formControlName="codClass"
@@ -68,16 +68,16 @@
           class="rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
         />
         @if (showError('codClass')) {
-          <span class="text-xs text-red-600 dark:text-red-400">Class code is required.</span>
+          <span class="text-xs text-red-600 dark:text-red-400">Informe o código da turma.</span>
         } @else {
           <span id="discipline-cod-class-hint" class="text-xs text-slate-500 dark:text-slate-400">
-            Up to 10 characters, e.g. 042ANS.
+            Até 10 caracteres, como 042ANS.
           </span>
         }
       </div>
 
       <div class="flex flex-col gap-1.5">
-        <label for="discipline-course" class="text-sm font-medium">Course</label>
+        <label for="discipline-course" class="text-sm font-medium">Curso</label>
         <select
           id="discipline-course"
           formControlName="courseId"
@@ -85,23 +85,23 @@
           class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
         >
           @if (courses().length === 0) {
-            <option [ngValue]="form.controls.courseId.value" disabled>Loading courses…</option>
+            <option [ngValue]="form.controls.courseId.value" disabled>Carregando cursos…</option>
           }
           @for (course of courses(); track course.id) {
             <option [ngValue]="course.id">{{ course.course }} — {{ course.university }}</option>
           }
         </select>
         @if (showError('courseId')) {
-          <span class="text-xs text-red-600 dark:text-red-400">Course is required.</span>
+          <span class="text-xs text-red-600 dark:text-red-400">Selecione o curso.</span>
         } @else if (movingCourse()) {
           <span class="text-xs text-amber-700 dark:text-amber-400">
-            The discipline will move to this course and leave the current list.
+            A disciplina será transferida para o curso selecionado e sairá da lista atual.
           </span>
         }
       </div>
 
       <div class="flex flex-col gap-1.5">
-        <label for="discipline-academic-term" class="text-sm font-medium">Academic term</label>
+        <label for="discipline-academic-term" class="text-sm font-medium">Semestre letivo</label>
         <input
           id="discipline-academic-term"
           formControlName="academicTerm"
@@ -113,18 +113,18 @@
         />
         @if (showError('academicTerm')) {
           <span class="text-xs text-red-600 dark:text-red-400">
-            Enter year/term with term 1 or 2, e.g. 2026/2.
+            Informe o ano e o semestre (1 ou 2) no formato 2026/2.
           </span>
         } @else {
           <span id="discipline-academic-term-hint" class="text-xs text-slate-500 dark:text-slate-400">
-            Year and term (1 or 2), e.g. 2026/2.
+            Ano e semestre (1 ou 2), como 2026/2.
           </span>
         }
       </div>
 
       <fieldset class="flex flex-col gap-2">
         <legend class="mb-1.5 text-sm font-medium">
-          Grades <span class="font-normal text-slate-500 dark:text-slate-400">(optional, 0–10)</span>
+          Notas <span class="font-normal text-slate-500 dark:text-slate-400">(opcionais, de 0 a 10)</span>
         </legend>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           @for (field of gradeFields; track field.name) {
@@ -144,7 +144,7 @@
                 class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950"
               />
               @if (showError(field.name)) {
-                <span class="text-xs text-red-600 dark:text-red-400">0 to 10, up to 2 decimals.</span>
+                <span class="text-xs text-red-600 dark:text-red-400">De 0 a 10, com até duas casas decimais.</span>
               }
             </div>
           }
@@ -158,14 +158,14 @@
         (click)="close()"
         class="rounded-md px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
       >
-        Cancel
+        Cancelar
       </button>
       <button
         type="submit"
         [disabled]="saving() || loading()"
         class="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {{ saving() ? 'Saving…' : 'Save' }}
+        {{ saving() ? 'Salvando…' : 'Salvar' }}
       </button>
     </div>
   </form>

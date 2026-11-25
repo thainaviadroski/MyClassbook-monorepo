@@ -10,7 +10,7 @@ export const routes: Routes = [
     // Componentless parent: the list and the detail page are siblings, so the
     // detail page is not rendered inside the list's <router-outlet>.
     path: 'courses',
-    data: { breadcrumb: 'Courses' },
+    data: { breadcrumb: 'Cursos' },
     children: [
       {
         path: '',
@@ -19,13 +19,13 @@ export const routes: Routes = [
         children: [
           {
             path: 'new',
-            data: { breadcrumb: 'New course' },
+            data: { breadcrumb: 'Novo curso' },
             loadComponent: () =>
               import('./pages/courses/course-form-modal/course-form-modal').then(m => m.CourseFormModal)
           },
           {
             path: ':id/edit',
-            data: { breadcrumb: 'Edit course' },
+            data: { breadcrumb: 'Editar curso' },
             loadComponent: () =>
               import('./pages/courses/course-form-modal/course-form-modal').then(m => m.CourseFormModal)
           }
@@ -33,13 +33,13 @@ export const routes: Routes = [
       },
       {
         path: ':id',
-        data: { breadcrumb: 'Details' },
+        data: { breadcrumb: 'Detalhes' },
         loadComponent: () =>
           import('./pages/courses/course-detail/course-detail').then(m => m.CourseDetail),
         children: [
           {
             path: 'disciplines/new',
-            data: { breadcrumb: 'New discipline' },
+            data: { breadcrumb: 'Nova disciplina' },
             loadComponent: () =>
               import('./pages/courses/course-detail/discipline-form-modal/discipline-form-modal').then(
                 m => m.DisciplineFormModal
@@ -47,7 +47,7 @@ export const routes: Routes = [
           },
           {
             path: 'disciplines/:disciplineId/edit',
-            data: { breadcrumb: 'Edit discipline' },
+            data: { breadcrumb: 'Editar disciplina' },
             loadComponent: () =>
               import('./pages/courses/course-detail/discipline-form-modal/discipline-form-modal').then(
                 m => m.DisciplineFormModal
@@ -59,7 +59,7 @@ export const routes: Routes = [
   },
   {
     path: 'disciplines',
-    data: { breadcrumb: 'Disciplines' },
+    data: { breadcrumb: 'Disciplinas' },
     loadComponent: () => import('./pages/disciplines/disciplines').then(m => m.Disciplines)
   }
 ];

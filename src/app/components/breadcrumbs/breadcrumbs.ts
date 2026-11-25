@@ -29,7 +29,7 @@ export class Breadcrumbs {
   /** Show the leading "Home" link. */
   readonly showHome = input<boolean>(true);
 
-  readonly homeLabel = input<string>('Home');
+  readonly homeLabel = input<string>('Início');
 
   /** Hide the component when the only crumb would be Home. */
   readonly hideOnRoot = input<boolean>(true);

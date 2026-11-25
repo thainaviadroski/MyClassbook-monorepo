@@ -68,7 +68,7 @@ export class CourseDetail {
         this.loading.set(false);
       },
       error: () => {
-        this.error.set('Could not load the course. Check that it exists and try again.');
+        this.error.set('Não foi possível carregar o curso. Verifique se ele existe e tente novamente.');
         this.loading.set(false);
       },
     });
@@ -82,7 +82,7 @@ export class CourseDetail {
   reloadDisciplines(): void {
     this.findDisciplines(Number(this.id())).subscribe({
       next: (disciplines) => this.disciplines.set(disciplines),
-      error: () => this.error.set('Could not reload the disciplines. Try again later.'),
+      error: () => this.error.set('Não foi possível recarregar as disciplinas. Tente novamente mais tarde.'),
     });
   }
 
@@ -122,7 +122,7 @@ export class CourseDetail {
       error: () => {
         this.deleting.set(false);
         // e.g. the backend refuses because the discipline still has grades.
-        this.deleteError.set('Could not delete the discipline. It may still have grades.');
+        this.deleteError.set('Não foi possível excluir a disciplina. Ela pode ter notas registradas.');
       },
     });
   }

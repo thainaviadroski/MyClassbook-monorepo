@@ -28,7 +28,7 @@
         role="switch"
         (click)="themeService.toggle()"
         [attr.aria-checked]="themeService.theme() === 'dark'"
-        aria-label="Dark theme"
+        aria-label="Tema escuro"
         class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full bg-white/20 transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-300 aria-checked:bg-brand-500 aria-checked:hover:bg-brand-400"
       >
         <span
@@ -54,7 +54,7 @@
         (click)="toggleMenu()"
         [attr.aria-expanded]="menuOpen()"
         aria-controls="mobile-menu"
-        aria-label="Toggle navigation menu"
+        aria-label="Abrir ou fechar o menu de navegação"
         class="rounded-md p-2 text-brand-100 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-brand-300 md:hidden"
       >
         @if (menuOpen()) {

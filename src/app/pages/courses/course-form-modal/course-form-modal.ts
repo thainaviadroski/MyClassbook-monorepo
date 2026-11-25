@@ -80,7 +80,7 @@ export class CourseFormModal {
           this.loading.set(false);
         },
         error: () => {
-          this.error.set('Course not found.');
+          this.error.set('Curso não encontrado.');
           this.loading.set(false);
         },
       });
@@ -127,7 +127,7 @@ export class CourseFormModal {
       },
       error: () => {
         this.saving.set(false);
-        this.error.set('Could not save the course. Try again.');
+        this.error.set('Não foi possível salvar o curso. Tente novamente.');
       },
     });
   }

@@ -17,11 +17,11 @@ export class Navbar {
   protected readonly menuOpen = signal(false);
 
   protected readonly links: NavLink[] = [
-    { path: '/dashboard', label: 'Dashboard' },
-    { path: '/courses', label: 'Courses' },
-    { path: '/disciplines', label: 'Disciplines' },
-    { path: '/students', label: 'Students' },
-    { path: '/notes', label: 'Grades' },
+    { path: '/dashboard', label: 'Painel' },
+    { path: '/courses', label: 'Cursos' },
+    { path: '/disciplines', label: 'Disciplinas' },
+    { path: '/students', label: 'Alunos' },
+    { path: '/notes', label: 'Notas' },
   ];
 
   protected toggleMenu(): void {
