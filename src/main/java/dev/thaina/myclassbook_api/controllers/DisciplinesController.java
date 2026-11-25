@@ -23,8 +23,11 @@ public class DisciplinesController {
     }
 
     @GetMapping
-    public ResponseEntity<List<DisciplinesResponse>> findAll() {
-        return ResponseEntity.ok(disciplinesService.findAll());
+    public ResponseEntity<List<DisciplinesResponse>> findAll(
+            @RequestParam(required = false) String discipline,
+            @RequestParam(required = false) String academicTerm,
+            @RequestParam(required = false) Long courseId) {
+        return ResponseEntity.ok(disciplinesService.findAll(discipline, academicTerm, courseId));
     }
 
     @GetMapping("/{id}")

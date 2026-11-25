@@ -24,8 +24,10 @@ public class CoursesController {
     }
 
     @GetMapping
-    public ResponseEntity<List<CoursesWithDisciplinesResponse>> findAll() {
-        return ResponseEntity.ok(coursesService.findAll());
+    public ResponseEntity<List<CoursesWithDisciplinesResponse>> findAll(
+            @RequestParam(required = false) String course,
+            @RequestParam(required = false) String university) {
+        return ResponseEntity.ok(coursesService.findAll(course, university));
     }
 
     @GetMapping("/{id}")

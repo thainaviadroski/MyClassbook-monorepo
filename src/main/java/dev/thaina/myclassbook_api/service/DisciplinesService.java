@@ -9,6 +9,7 @@ import dev.thaina.myclassbook_api.exceptions.ResourceNotFoundException;
 import dev.thaina.myclassbook_api.mappers.DisciplinesMapper;
 import dev.thaina.myclassbook_api.repositories.CoursesRepository;
 import dev.thaina.myclassbook_api.repositories.DisciplinesRepository;
+import dev.thaina.myclassbook_api.specifications.DisciplinesSpecifications;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -33,12 +34,14 @@ public class DisciplinesService {
     }
 
     @Transactional(readOnly = true)
-    public List<DisciplinesResponse> findAll() {
-        List<DisciplinesResponse> disciplines = disciplinesRepository.findAll()
+    public List<DisciplinesResponse> findAll(String discipline, String academicTerm, Long courseId) {
+        List<DisciplinesResponse> disciplines = disciplinesRepository
+                .findAll(DisciplinesSpecifications.withFilters(discipline, academicTerm, courseId))
                 .stream()
                 .map(disciplinesMapper::toResponse)
                 .toList();
-        log.info("event=DISCIPLINES_LISTED count={}", disciplines.size());
+        log.info("event=DISCIPLINES_LISTED count={} courseId={} filteredByName={} filteredByTerm={}",
+                disciplines.size(), courseId, discipline != null, academicTerm != null);
         return disciplines;
     }
 
