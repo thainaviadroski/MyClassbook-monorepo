@@ -33,7 +33,11 @@
         } @else {
           @for (discipline of disciplines(); track discipline.id) {
             <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-              <th scope="row" class="px-4 py-3 text-left font-medium">{{ discipline.discipline }}</th>
+              <th scope="row" class="px-4 py-3 text-left font-medium">
+                <a [routerLink]="['/disciplines', discipline.id]" class="text-brand-600 hover:underline dark:text-brand-300">
+                  {{ discipline.discipline }}
+                </a>
+              </th>
               <td class="px-4 py-3">
                 <a [routerLink]="['/courses', discipline.courseId]" class="text-brand-600 hover:underline dark:text-brand-300">
                   {{ discipline.course }}

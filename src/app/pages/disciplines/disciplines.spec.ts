@@ -54,11 +54,12 @@ describe('Disciplines', () => {
     const rows = page.querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('Calculus');
-    expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/courses/20');
+    expect(rows[0].querySelector('th a')?.getAttribute('href')).toBe('/disciplines/2');
+    expect(rows[0].querySelector('td a')?.getAttribute('href')).toBe('/courses/20');
     expect(rows[1].textContent).toContain('Physics');
     expect(rows[1].textContent).toContain('0,00');
     expect(rows[1].textContent).toContain('24/11/2026');
-    expect(rows[1].querySelector('a')?.getAttribute('href')).toBe('/courses/10');
+    expect(rows[1].querySelector('td a')?.getAttribute('href')).toBe('/courses/10');
   });
 
   it('can retry a failed load and show an empty result', () => {

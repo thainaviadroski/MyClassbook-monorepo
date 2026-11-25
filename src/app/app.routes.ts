@@ -60,6 +60,17 @@ export const routes: Routes = [
   {
     path: 'disciplines',
     data: { breadcrumb: 'Disciplinas' },
-    loadComponent: () => import('./pages/disciplines/disciplines').then(m => m.Disciplines)
+    children: [
+      {
+        path: '',
+        loadComponent: () => import('./pages/disciplines/disciplines').then(m => m.Disciplines)
+      },
+      {
+        path: ':id',
+        data: { breadcrumb: 'Detalhes' },
+        loadComponent: () =>
+          import('./pages/disciplines/discipline-detail/discipline-detail').then(m => m.DisciplineDetail)
+      }
+    ]
   }
 ];

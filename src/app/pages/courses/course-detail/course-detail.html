@@ -94,7 +94,11 @@
       } @else {
       @for (discipline of disciplines(); track discipline.id) {
       <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-        <td class="px-4 py-3 font-medium">{{ discipline.discipline }}</td>
+        <th scope="row" class="px-4 py-3 text-left font-medium">
+          <a [routerLink]="['/disciplines', discipline.id]" class="text-brand-600 hover:underline dark:text-brand-300">
+            {{ discipline.discipline }}
+          </a>
+        </th>
         <td class="px-4 py-3 font-mono text-xs">{{ discipline.codClass }}</td>
         <td class="px-4 py-3 whitespace-nowrap tabular-nums">{{ discipline.academicTerm || '—' }}</td>
         <td class="px-4 py-3 text-right tabular-nums">
@@ -102,6 +106,10 @@
         </td>
         <td class="px-4 py-3 whitespace-nowrap">{{ discipline.created | date: 'short' }}</td>
         <td class="px-4 py-3 text-right whitespace-nowrap">
+          <a [routerLink]="['/disciplines', discipline.id]" [attr.aria-label]="'Detalhes de ' + discipline.discipline"
+            class="rounded-md px-2 py-1 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-white/5">
+            Detalhes
+          </a>
           <a [routerLink]="['disciplines', discipline.id, 'edit']" [attr.aria-label]="'Editar ' + discipline.discipline"
             class="rounded-md px-2 py-1 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-white/5">
             Editar

@@ -1,0 +1,326 @@
+@if (loading()) {
+  <div class="flex flex-col gap-2" role="status">
+    <span class="sr-only">Carregando disciplina…</span>
+    <app-skeleton class="h-8 w-64" />
+    <app-skeleton class="h-4 w-48" />
+  </div>
+} @else if (loadError(); as error) {
+  <div
+    role="alert"
+    class="flex flex-wrap items-center justify-between gap-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+  >
+    <span>{{ error }}</span>
+    <button type="button" (click)="loadDiscipline()" class="font-medium underline">Tentar novamente</button>
+  </div>
+} @else if (discipline(); as discipline) {
+  <header class="mb-6">
+    <h1 class="text-2xl font-bold">{{ discipline.discipline }}</h1>
+    <a
+      [routerLink]="['/courses', discipline.courseId]"
+      class="mt-1 inline-block text-sm font-medium text-brand-600 hover:underline dark:text-brand-300"
+    >{{ discipline.course }}</a>
+  </header>
+
+  <dl class="mb-8 grid grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
+    <div>
+      <dt class="text-slate-500 dark:text-slate-400">Código da turma</dt>
+      <dd class="font-medium">{{ discipline.codClass || '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-slate-500 dark:text-slate-400">Semestre letivo</dt>
+      <dd class="font-medium">{{ discipline.academicTerm || '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-slate-500 dark:text-slate-400">Data de criação</dt>
+      <dd class="font-medium">{{ (discipline.created | date: 'short') ?? '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-slate-500 dark:text-slate-400">Nota da prova</dt>
+      <dd class="font-medium tabular-nums">{{ (discipline.examGrade | number: '1.2-2') ?? '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-slate-500 dark:text-slate-400">Nota dos trabalhos</dt>
+      <dd class="font-medium tabular-nums">{{ (discipline.academicWorksGrade | number: '1.2-2') ?? '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-slate-500 dark:text-slate-400">Nota final</dt>
+      <dd class="font-medium tabular-nums">{{ (discipline.finalGrade | number: '1.2-2') ?? '—' }}</dd>
+    </div>
+  </dl>
+
+  <section aria-labelledby="gradebook-title">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 id="gradebook-title" class="text-lg font-semibold">Notas dos estudantes</h2>
+        <p class="text-sm text-slate-500 dark:text-slate-400">
+          As notas se acumulam ao longo da disciplina. A soma de cada estudante vai até
+          <span class="font-medium tabular-nums">{{ maxTotal() | number: '1.2-2' }}</span>.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          aria-controls="discipline-action"
+          [attr.aria-expanded]="action() === 'students'"
+          [disabled]="saving()"
+          (click)="action() === 'students' ? closeAction() : openStudents()"
+          class="rounded-md px-4 py-2 text-sm font-medium ring-1 ring-slate-300 ring-inset hover:bg-slate-100 disabled:opacity-60 dark:ring-slate-700 dark:hover:bg-white/10"
+        >Adicionar estudantes</button>
+        <button
+          type="button"
+          aria-controls="discipline-action"
+          [attr.aria-expanded]="action() === 'grade'"
+          [disabled]="saving()"
+          (click)="action() === 'grade' ? closeAction() : openGrade()"
+          class="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700 disabled:opacity-60"
+        >Adicionar nota</button>
+      </div>
+    </div>
+
+    <div id="discipline-action">
+      @if (action(); as action) {
+        <section aria-labelledby="discipline-action-title" class="mb-4 rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h3 id="discipline-action-title" class="font-semibold">{{ action === 'grade' ? 'Adicionar nota' : 'Adicionar estudantes' }}</h3>
+            <button
+              type="button"
+              [disabled]="saving()"
+              (click)="closeAction()"
+              class="font-medium underline disabled:opacity-60"
+            >Fechar</button>
+          </div>
+
+          @if (action === 'grade') {
+            @if (actionFailed()) {
+              <p role="alert" class="mb-3 text-red-700 dark:text-red-300">Não foi possível salvar a nota. Tente novamente.</p>
+            }
+
+            @if (loadingGradebook() && students().length === 0) {
+              <p role="status">Carregando estudantes…</p>
+            } @else if (gradebookFailed()) {
+              <p role="alert" class="text-red-700 dark:text-red-300">Não foi possível carregar os estudantes.</p>
+              <button type="button" (click)="loadGradebook(discipline.id)" class="mt-2 font-medium underline">Tentar novamente</button>
+            } @else if (students().length === 0) {
+              <p>Nenhum estudante cadastrado.</p>
+              <button type="button" (click)="openStudents()" class="mt-2 font-medium underline">Adicionar estudantes</button>
+            } @else {
+              <form [formGroup]="gradeForm" (ngSubmit)="saveGrade(discipline.id)">
+                <fieldset [disabled]="saving()" class="grid gap-3 sm:grid-cols-[2fr_2fr_1fr]">
+                  <label class="flex flex-col gap-1 font-medium">
+                    Estudante
+                    <select formControlName="studentId" required class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
+                      <option [ngValue]="null">Selecione um estudante</option>
+                      @for (student of students(); track student.id) {
+                        <option [ngValue]="student.id">{{ student.name }} ({{ student.ra }})</option>
+                      }
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1 font-medium">
+                    Descrição da avaliação
+                    <input
+                      type="text"
+                      formControlName="description"
+                      required
+                      maxlength="100"
+                      list="assessment-options"
+                      placeholder="Ex.: Prova 1, Trabalho em grupo"
+                      class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950"
+                    />
+                    <datalist id="assessment-options">
+                      @for (assessment of assessments(); track assessment) {
+                        <option [value]="assessment"></option>
+                      }
+                    </datalist>
+                  </label>
+                  <label class="flex flex-col gap-1 font-medium">
+                    Nota
+                    <input type="number" formControlName="grade" required min="0" [max]="remaining() ?? 10" step="any" class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                  </label>
+
+                  <div class="sm:col-span-3" aria-live="polite">
+                    @if (gradeIssue(); as issue) {
+                      <p role="alert" class="text-red-700 dark:text-red-300">{{ issue }}</p>
+                    } @else if (remaining() !== null) {
+                      <p class="text-slate-500 dark:text-slate-400">
+                        Disponível para este estudante:
+                        <span class="font-medium tabular-nums">{{ remaining() | number: '1.2-2' }}</span>
+                        de {{ maxTotal() | number: '1.2-2' }}.
+                      </p>
+                    }
+                  </div>
+
+                  <button
+                    type="submit"
+                    [disabled]="gradeForm.invalid || !!gradeIssue() || saving()"
+                    class="justify-self-start rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                  >{{ saving() ? 'Salvando…' : 'Salvar nota' }}</button>
+                </fieldset>
+              </form>
+            }
+          } @else {
+            <div role="tablist" aria-label="Forma de adicionar estudantes" class="mb-4 inline-flex rounded-md bg-slate-100 p-1 dark:bg-slate-800">
+              <button
+                type="button"
+                role="tab"
+                id="students-tab-csv"
+                aria-controls="students-panel"
+                [attr.aria-selected]="studentMode() === 'csv'"
+                [disabled]="saving()"
+                (click)="setStudentMode('csv')"
+                [class]="studentMode() === 'csv' ? 'bg-white shadow-sm dark:bg-slate-950' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'"
+                class="rounded px-3 py-1.5 font-medium disabled:opacity-60"
+              >Importar CSV</button>
+              <button
+                type="button"
+                role="tab"
+                id="students-tab-manual"
+                aria-controls="students-panel"
+                [attr.aria-selected]="studentMode() === 'manual'"
+                [disabled]="saving()"
+                (click)="setStudentMode('manual')"
+                [class]="studentMode() === 'manual' ? 'bg-white shadow-sm dark:bg-slate-950' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'"
+                class="rounded px-3 py-1.5 font-medium disabled:opacity-60"
+              >Cadastro manual</button>
+            </div>
+
+            <div id="students-panel" role="tabpanel" [attr.aria-labelledby]="studentMode() === 'csv' ? 'students-tab-csv' : 'students-tab-manual'">
+              @if (actionFailed()) {
+                <p role="alert" class="mb-3 text-red-700 dark:text-red-300">
+                  {{ studentMode() === 'csv' ? 'Não foi possível importar o arquivo CSV.' : 'Não foi possível cadastrar o estudante. Verifique se o RA já existe.' }}
+                  Tente novamente.
+                </p>
+              }
+
+              @if (studentMode() === 'csv') {
+                @if (importedStudents(); as imported) {
+                  <p role="status" class="mb-2">{{ imported.length }} estudante(s) importado(s).</p>
+                  @if (imported.length) {
+                    <div class="overflow-x-auto">
+                      <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
+                        <thead class="text-left text-slate-500 dark:text-slate-400">
+                          <tr><th scope="col" class="p-2">Estudante</th><th scope="col" class="p-2">RA</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                          @for (student of imported; track student.id) {
+                            <tr><th scope="row" class="p-2 text-left font-medium">{{ student.name }}</th><td class="p-2">{{ student.ra }}</td></tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                  <button type="button" (click)="importAnother()" class="mt-3 font-medium underline">Importar outro arquivo</button>
+                } @else {
+                  <p class="mb-3 text-slate-500 dark:text-slate-400">
+                    Envie um arquivo CSV com uma linha por estudante contendo o nome e o RA. Os estudantes serão vinculados a esta disciplina.
+                  </p>
+                  <app-drag-zone-file [acceptedTypes]="csvTypes" [maxSize]="0" [disabled]="saving()" (filesChange)="selectCsv($event)" />
+                  <button
+                    type="button"
+                    [disabled]="!selectedCsv() || saving()"
+                    (click)="importStudents(discipline.id)"
+                    class="mt-3 rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                  >{{ saving() ? 'Importando…' : 'Importar arquivo' }}</button>
+                }
+              } @else {
+                <form [formGroup]="studentForm" (ngSubmit)="addStudent(discipline.id)">
+                  <fieldset [disabled]="saving()" class="grid gap-3 sm:grid-cols-[2fr_1fr_auto] sm:items-end">
+                    <label class="flex flex-col gap-1 font-medium">
+                      Nome
+                      <input type="text" formControlName="name" required maxlength="255" autocomplete="off" class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                    </label>
+                    <label class="flex flex-col gap-1 font-medium">
+                      RA
+                      <input type="text" formControlName="ra" required maxlength="20" autocomplete="off" class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                    </label>
+                    <button
+                      type="submit"
+                      [disabled]="studentForm.invalid || saving()"
+                      class="justify-self-start rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                    >{{ saving() ? 'Salvando…' : 'Cadastrar estudante' }}</button>
+                  </fieldset>
+                </form>
+
+                @if (addedStudents().length) {
+                  <div class="mt-4">
+                    <p role="status" class="mb-2">{{ addedStudents().length }} estudante(s) cadastrado(s).</p>
+                    <ul class="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                      @for (student of addedStudents(); track student.id) {
+                        <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                          <span><span class="font-medium">{{ student.name }}</span> <span class="text-slate-500 dark:text-slate-400">· RA {{ student.ra }}</span></span>
+                          <button type="button" (click)="openGrade(student.id)" class="font-medium text-brand-600 hover:underline dark:text-brand-300">Lançar nota</button>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                }
+              }
+            </div>
+          }
+        </section>
+      }
+    </div>
+
+    @if (gradebookFailed()) {
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
+        <span>Não foi possível carregar os estudantes e as notas.</span>
+        <button type="button" (click)="loadGradebook(discipline.id)" class="font-medium underline">Tentar novamente</button>
+      </div>
+    } @else {
+      @let book = gradebook();
+      <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <table [attr.aria-busy]="loadingGradebook()" class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
+          <thead class="bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:bg-slate-800/50 dark:text-slate-400">
+            <tr>
+              <th scope="col" class="px-4 py-3">Estudante</th>
+              @for (column of book.columns; track columnKey(column)) {
+                <th scope="col" class="px-4 py-3 whitespace-nowrap">{{ column || 'Sem descrição' }}</th>
+              }
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Total</th>
+              <th scope="col" class="px-4 py-3"><span class="sr-only">Ações</span></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            @if (loadingGradebook()) {
+              <tr><td [attr.colspan]="book.columns.length + 3" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Carregando estudantes e notas…</td></tr>
+            } @else {
+              @for (row of book.rows; track row.studentId) {
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <th scope="row" class="px-4 py-3 text-left whitespace-nowrap">
+                    <span class="font-medium">{{ row.studentName }}</span>
+                    @if (row.ra) {
+                      <span class="block text-xs font-normal text-slate-500 dark:text-slate-400">RA {{ row.ra }}</span>
+                    }
+                  </th>
+                  @for (column of book.columns; track columnKey(column)) {
+                    <td class="px-4 py-3 tabular-nums">
+                      @for (grade of row.cells.get(columnKey(column)); track grade.id; let last = $last) {
+                        <span [title]="(grade.created | date: 'short') ?? ''">{{ grade.grade | number: '1.2-2' }}</span>@if (!last) {<span class="text-slate-400"> · </span>}
+                      } @empty {
+                        <span class="text-slate-400">—</span>
+                      }
+                    </td>
+                  }
+                  <td class="px-4 py-3 font-semibold whitespace-nowrap tabular-nums">
+                    {{ row.total | number: '1.2-2' }}
+                    <span class="font-normal text-slate-500 dark:text-slate-400">/ {{ maxTotal() | number: '1.2-2' }}</span>
+                  </td>
+                  <td class="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      [disabled]="saving()"
+                      [attr.aria-label]="'Lançar nota para ' + row.studentName"
+                      (click)="openGrade(row.studentId)"
+                      class="font-medium whitespace-nowrap text-brand-600 hover:underline disabled:opacity-60 dark:text-brand-300"
+                    >+ Nota</button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td [attr.colspan]="book.columns.length + 3" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Nenhum estudante cadastrado. Use "Adicionar estudantes" para começar.</td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+}
