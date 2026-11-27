@@ -35,8 +35,9 @@ type GradeKey = 'finalGrade' | 'examGrade' | 'academicWorksGrade';
 /** Year and term 1 or 2, e.g. "2026/2" (API pattern `^\d{4}/[12]$`; spaces are trimmed). */
 const ACADEMIC_TERM_PATTERN = /^\s*\d{4}\/[12]\s*$/;
 
-/** Grades are optional, from 0 to 10, with at most 2 decimal places. */
+/** Grades are required by the API, from 0 to 10, with at most 2 decimal places. */
 const GRADE_VALIDATORS = [
+  Validators.required,
   Validators.min(0),
   Validators.max(10),
   (control: AbstractControl<number | null>): ValidationErrors | null => {
@@ -46,11 +47,9 @@ const GRADE_VALIDATORS = [
   },
 ];
 
-/** Empty input -> undefined (not sent); otherwise rounded to 2 decimals. */
-function toGrade(value: number | null): number | undefined {
-  return value === null || value === undefined || Number.isNaN(value)
-    ? undefined
-    : Math.round(value * 100) / 100;
+/** Rounds a (validated, non-empty) grade to 2 decimals. */
+function toGrade(value: number | null): number {
+  return Math.round(Number(value) * 100) / 100;
 }
 
 /**
@@ -59,8 +58,9 @@ function toGrade(value: number | null): number | undefined {
  * inside `CourseDetail`'s <router-outlet>, so it can inject that page to
  * refresh its list after a save.
  *
- * Fields follow the API: `discipline` (≤255), `codClass` (≤10) and `courseId`,
- * all required on create. On edit, only the changed fields are sent (PATCH).
+ * Fields follow the API (DisciplinesCreateRequest): `discipline` (≤255), `codClass` (≤10),
+ * `courseId`, `academicTerm` and the three grades (0–10), all required on create.
+ * On edit, only the changed fields are sent (PATCH).
  */
 @Component({
   selector: 'app-discipline-form-modal',
@@ -171,7 +171,7 @@ export class DisciplineFormModal {
     const codClass = value.codClass.trim();
     const courseId = Number(value.courseId);
     const academicTerm = value.academicTerm.trim();
-    const grades = {
+    const grades: Record<GradeKey, number> = {
       finalGrade: toGrade(value.finalGrade),
       examGrade: toGrade(value.examGrade),
       academicWorksGrade: toGrade(value.academicWorksGrade),
@@ -179,11 +179,13 @@ export class DisciplineFormModal {
 
     let request$: Observable<Discipline>;
     if (this.original === null) {
-      // Empty grades are left out of the request (they are optional).
-      const request: DisciplineCreateRequest = { discipline, courseId, codClass, academicTerm };
-      for (const [key, grade] of Object.entries(grades) as [GradeKey, number | undefined][]) {
-        if (grade !== undefined) request[key] = grade;
-      }
+      const request: DisciplineCreateRequest = {
+        discipline,
+        courseId,
+        codClass,
+        academicTerm,
+        ...grades,
+      };
       request$ = this.disciplineService.create(request);
     } else {
       // PATCH: only what changed. The API rejects empty strings on update.
@@ -193,10 +195,8 @@ export class DisciplineFormModal {
       if (codClass !== original.codClass) changes.codClass = codClass;
       if (courseId !== original.courseId) changes.courseId = courseId;
       if (academicTerm !== original.academicTerm) changes.academicTerm = academicTerm;
-      // A cleared grade is sent as null.
-      for (const [key, grade] of Object.entries(grades) as [GradeKey, number | undefined][]) {
-        const next = grade ?? null;
-        if (next !== (original[key] ?? null)) changes[key] = next;
+      for (const [key, grade] of Object.entries(grades) as [GradeKey, number][]) {
+        if (grade !== original[key]) changes[key] = grade;
       }
 
       if (Object.keys(changes).length === 0) {

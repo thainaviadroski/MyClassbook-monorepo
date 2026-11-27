@@ -53,10 +53,13 @@
       <div>
         <h2 id="gradebook-title" class="text-lg font-semibold">Notas dos estudantes</h2>
         <p class="text-sm text-slate-500 dark:text-slate-400">
-          As notas se acumulam ao longo da disciplina. A soma de cada estudante vai até
+          Clique em uma célula para lançar ou editar a nota. A prova vale até
+          <span class="font-medium tabular-nums">{{ examMax() | number: '1.2-2' }}</span>, os trabalhos somam até
+          <span class="font-medium tabular-nums">{{ worksMax() | number: '1.2-2' }}</span> e o total vai até
           <span class="font-medium tabular-nums">{{ maxTotal() | number: '1.2-2' }}</span>.
         </p>
       </div>
+      @if (!noStudents()) {
       <div class="flex flex-wrap gap-2">
         <button
           type="button"
@@ -69,94 +72,69 @@
         <button
           type="button"
           aria-controls="discipline-action"
-          [attr.aria-expanded]="action() === 'grade'"
+          [attr.aria-expanded]="action() === 'column'"
           [disabled]="saving()"
-          (click)="action() === 'grade' ? closeAction() : openGrade()"
+          (click)="action() === 'column' ? closeAction() : openColumn()"
           class="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700 disabled:opacity-60"
-        >Adicionar nota</button>
+        >Nova coluna de trabalho</button>
       </div>
+      }
     </div>
 
     <div id="discipline-action">
       @if (action(); as action) {
         <section aria-labelledby="discipline-action-title" class="mb-4 rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h3 id="discipline-action-title" class="font-semibold">{{ action === 'grade' ? 'Adicionar nota' : 'Adicionar estudantes' }}</h3>
-            <button
-              type="button"
-              [disabled]="saving()"
-              (click)="closeAction()"
-              class="font-medium underline disabled:opacity-60"
-            >Fechar</button>
-          </div>
+          @if (noStudents() && action === 'students') {
+            <div class="mb-4">
+              <h3 id="discipline-action-title" class="text-base font-semibold">Importe os estudantes da disciplina</h3>
+              <p class="mt-1 text-slate-500 dark:text-slate-400">
+                Nenhum estudante cadastrado ainda. Comece importando um arquivo CSV, ou use o cadastro manual.
+              </p>
+            </div>
+          } @else {
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h3 id="discipline-action-title" class="font-semibold">{{ action === 'column' ? 'Nova coluna de trabalho' : 'Adicionar estudantes' }}</h3>
+              <button
+                type="button"
+                [disabled]="saving()"
+                (click)="closeAction()"
+                class="font-medium underline disabled:opacity-60"
+              >Fechar</button>
+            </div>
+          }
 
-          @if (action === 'grade') {
-            @if (actionFailed()) {
-              <p role="alert" class="mb-3 text-red-700 dark:text-red-300">Não foi possível salvar a nota. Tente novamente.</p>
-            }
-
-            @if (loadingGradebook() && students().length === 0) {
-              <p role="status">Carregando estudantes…</p>
-            } @else if (gradebookFailed()) {
-              <p role="alert" class="text-red-700 dark:text-red-300">Não foi possível carregar os estudantes.</p>
-              <button type="button" (click)="loadGradebook(discipline.id)" class="mt-2 font-medium underline">Tentar novamente</button>
-            } @else if (students().length === 0) {
-              <p>Nenhum estudante cadastrado.</p>
-              <button type="button" (click)="openStudents()" class="mt-2 font-medium underline">Adicionar estudantes</button>
-            } @else {
-              <form [formGroup]="gradeForm" (ngSubmit)="saveGrade(discipline.id)">
-                <fieldset [disabled]="saving()" class="grid gap-3 sm:grid-cols-[2fr_2fr_1fr]">
-                  <label class="flex flex-col gap-1 font-medium">
-                    Estudante
-                    <select formControlName="studentId" required class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
-                      <option [ngValue]="null">Selecione um estudante</option>
-                      @for (student of students(); track student.id) {
-                        <option [ngValue]="student.id">{{ student.name }} ({{ student.ra }})</option>
-                      }
-                    </select>
-                  </label>
-                  <label class="flex flex-col gap-1 font-medium">
-                    Descrição da avaliação
-                    <input
-                      type="text"
-                      formControlName="description"
-                      required
-                      maxlength="100"
-                      list="assessment-options"
-                      placeholder="Ex.: Prova 1, Trabalho em grupo"
-                      class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950"
-                    />
-                    <datalist id="assessment-options">
-                      @for (assessment of assessments(); track assessment) {
-                        <option [value]="assessment"></option>
-                      }
-                    </datalist>
-                  </label>
-                  <label class="flex flex-col gap-1 font-medium">
-                    Nota
-                    <input type="number" formControlName="grade" required min="0" [max]="remaining() ?? 10" step="any" class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
-                  </label>
-
-                  <div class="sm:col-span-3" aria-live="polite">
-                    @if (gradeIssue(); as issue) {
-                      <p role="alert" class="text-red-700 dark:text-red-300">{{ issue }}</p>
-                    } @else if (remaining() !== null) {
-                      <p class="text-slate-500 dark:text-slate-400">
-                        Disponível para este estudante:
-                        <span class="font-medium tabular-nums">{{ remaining() | number: '1.2-2' }}</span>
-                        de {{ maxTotal() | number: '1.2-2' }}.
-                      </p>
-                    }
-                  </div>
-
-                  <button
-                    type="submit"
-                    [disabled]="gradeForm.invalid || !!gradeIssue() || saving()"
-                    class="justify-self-start rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-                  >{{ saving() ? 'Salvando…' : 'Salvar nota' }}</button>
-                </fieldset>
-              </form>
-            }
+          @if (action === 'column') {
+            <form [formGroup]="columnForm" (ngSubmit)="addColumn()">
+              <p class="mb-3 text-slate-500 dark:text-slate-400">
+                Cada trabalho acadêmico vira uma coluna. A soma dos trabalhos de cada estudante vai até
+                <span class="font-medium tabular-nums">{{ worksMax() | number: '1.2-2' }}</span>.
+              </p>
+              <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                <label class="flex flex-col gap-1 font-medium">
+                  Nome do trabalho
+                  <input
+                    type="text"
+                    formControlName="name"
+                    required
+                    maxlength="100"
+                    autocomplete="off"
+                    placeholder="Ex.: Seminário, Trabalho em grupo"
+                    [attr.aria-invalid]="!!columnIssue()"
+                    class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  [disabled]="columnForm.invalid || !!columnIssue()"
+                  class="justify-self-start rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+                >Criar coluna</button>
+              </div>
+              <div aria-live="polite">
+                @if (columnIssue(); as issue) {
+                  <p role="alert" class="mt-2 text-red-700 dark:text-red-300">{{ issue }}</p>
+                }
+              </div>
+            </form>
           } @else {
             <div role="tablist" aria-label="Forma de adicionar estudantes" class="mb-4 inline-flex rounded-md bg-slate-100 p-1 dark:bg-slate-800">
               <button
@@ -245,9 +223,8 @@
                     <p role="status" class="mb-2">{{ addedStudents().length }} estudante(s) cadastrado(s).</p>
                     <ul class="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                       @for (student of addedStudents(); track student.id) {
-                        <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                          <span><span class="font-medium">{{ student.name }}</span> <span class="text-slate-500 dark:text-slate-400">· RA {{ student.ra }}</span></span>
-                          <button type="button" (click)="openGrade(student.id)" class="font-medium text-brand-600 hover:underline dark:text-brand-300">Lançar nota</button>
+                        <li class="px-3 py-2">
+                          <span class="font-medium">{{ student.name }}</span> <span class="text-slate-500 dark:text-slate-400">· RA {{ student.ra }}</span>
                         </li>
                       }
                     </ul>
@@ -265,18 +242,34 @@
         <span>Não foi possível carregar os estudantes e as notas.</span>
         <button type="button" (click)="loadGradebook(discipline.id)" class="font-medium underline">Tentar novamente</button>
       </div>
-    } @else {
+    } @else if (!noStudents()) {
       @let book = gradebook();
+      <div aria-live="polite">
+        @if (cellError(); as error) {
+          <p id="cell-error" role="alert" class="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">{{ error }}</p>
+        }
+      </div>
       <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <table [attr.aria-busy]="loadingGradebook()" class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
           <thead class="bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:bg-slate-800/50 dark:text-slate-400">
             <tr>
               <th scope="col" class="px-4 py-3">Estudante</th>
-              @for (column of book.columns; track columnKey(column)) {
-                <th scope="col" class="px-4 py-3 whitespace-nowrap">{{ column || 'Sem descrição' }}</th>
+              @for (column of book.columns; track column.key) {
+                <th scope="col" class="px-4 py-3 whitespace-nowrap" [class]="column.kind === 'exam' ? 'bg-brand-50 dark:bg-brand-950/40' : ''">
+                  {{ column.label || 'Sem descrição' }}
+                  <span class="block font-normal tracking-normal normal-case">
+                    {{ column.kind === 'exam' ? 'nota 0 a 10 · × ' + (examMax() | number: '1.2-2') + ' / 10' : 'Trabalho' }}
+                  </span>
+                </th>
               }
-              <th scope="col" class="px-4 py-3 whitespace-nowrap">Total</th>
-              <th scope="col" class="px-4 py-3"><span class="sr-only">Ações</span></th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">
+                Trabalhos
+                <span class="block font-normal tracking-normal normal-case">máx. {{ worksMax() | number: '1.2-2' }}</span>
+              </th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">
+                Total
+                <span class="block font-normal tracking-normal normal-case">máx. {{ maxTotal() | number: '1.2-2' }}</span>
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
@@ -291,27 +284,61 @@
                       <span class="block text-xs font-normal text-slate-500 dark:text-slate-400">RA {{ row.ra }}</span>
                     }
                   </th>
-                  @for (column of book.columns; track columnKey(column)) {
-                    <td class="px-4 py-3 tabular-nums">
-                      @for (grade of row.cells.get(columnKey(column)); track grade.id; let last = $last) {
-                        <span [title]="(grade.created | date: 'short') ?? ''">{{ grade.grade | number: '1.2-2' }}</span>@if (!last) {<span class="text-slate-400"> · </span>}
-                      } @empty {
-                        <span class="text-slate-400">—</span>
+                  @for (column of book.columns; track column.key) {
+                    @let grades = cellGrades(row, column);
+                    <td class="min-w-28 p-1 tabular-nums" [class]="column.kind === 'exam' ? 'bg-brand-50/50 dark:bg-brand-950/20' : ''">
+                      @if (isEditing(row, column)) {
+                        <div class="flex items-center gap-2">
+                        <input
+                          #cellInput
+                          type="text"
+                          inputmode="decimal"
+                          autocomplete="off"
+                          [value]="draft()"
+                          (input)="draft.set($any($event.target).value)"
+                          (keydown)="onCellKeydown($event)"
+                          (blur)="onCellBlur(row, column)"
+                          [attr.aria-label]="'Nota de ' + row.studentName + ' em ' + (column.label || 'Sem descrição')"
+                          [attr.aria-invalid]="!!draftIssue()"
+                          [attr.aria-describedby]="draftIssue() ? 'cell-issue' : null"
+                          [placeholder]="'até ' + (cellMax(row, column) | number: '1.2-2')"
+                          class="w-full min-w-16 flex-1 rounded border px-2 py-1.5 tabular-nums outline-none focus:ring-2 dark:bg-slate-950"
+                          [class]="draftIssue() ? 'border-red-500 ring-red-300 dark:ring-red-800' : 'border-brand-500 ring-brand-200 dark:ring-brand-800'"
+                        />
+                        @if (draftExamValue(); as value) {
+                          <span class="text-xs whitespace-nowrap text-slate-500 dark:text-slate-400" aria-live="polite">Valor: {{ value.stored | number: '1.2-2' }}</span>
+                        }
+                        </div>
+                        @if (draftIssue(); as issue) {
+                          <span id="cell-issue" role="alert" class="mt-1 block max-w-48 text-xs whitespace-normal text-red-700 dark:text-red-300">{{ issue }}</span>
+                        }
+                      } @else {
+                        <button
+                          type="button"
+                          [disabled]="!canEdit(row, column) || isSaving(row, column)"
+                          [attr.aria-label]="'Editar nota de ' + row.studentName + ' em ' + (column.label || 'Sem descrição')"
+                          (click)="startEdit(row, column)"
+                          [class.opacity-60]="isSaving(row, column)"
+                          class="w-full rounded px-3 py-2 text-left whitespace-nowrap hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:hover:bg-transparent dark:hover:bg-white/10"
+                        >
+                          @for (grade of grades; track grade.id; let last = $last) {
+                            <span [title]="(grade.created | date: 'short') ?? ''">{{ shownGrade(grade, column) | number: '1.2-2' }}</span>@if (column.kind === 'exam') {&ngsp;<span
+                                class="ml-1 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400"
+                                [title]="(shownGrade(grade, column) | number: '1.2-2') + ' × ' + (examMax() | number: '1.2-2') + ' / 10'"
+                              >Valor: {{ grade.grade | number: '1.2-2' }}</span>
+                            }@if (!last) {<span class="text-slate-400"> · </span>}
+                          } @empty {
+                            <span class="text-slate-400">—</span>
+                          }
+                        </button>
                       }
                     </td>
                   }
+                  <td class="px-4 py-3 whitespace-nowrap tabular-nums">
+                    {{ row.worksTotal | number: '1.2-2' }}
+                  </td>
                   <td class="px-4 py-3 font-semibold whitespace-nowrap tabular-nums">
                     {{ row.total | number: '1.2-2' }}
-                    <span class="font-normal text-slate-500 dark:text-slate-400">/ {{ maxTotal() | number: '1.2-2' }}</span>
-                  </td>
-                  <td class="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      [disabled]="saving()"
-                      [attr.aria-label]="'Lançar nota para ' + row.studentName"
-                      (click)="openGrade(row.studentId)"
-                      class="font-medium whitespace-nowrap text-brand-600 hover:underline disabled:opacity-60 dark:text-brand-300"
-                    >+ Nota</button>
                   </td>
                 </tr>
               } @empty {

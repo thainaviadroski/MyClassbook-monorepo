@@ -27,22 +27,20 @@ export interface DisciplineCreateRequest {
   codClass: string;
   /** Pattern ^\d{4}/[12]$, e.g. "2026/2" */
   academicTerm: string;
-  /** 0 to 10 */
-  finalGrade?: number;
-  /** 0 to 10 */
-  examGrade?: number;
-  /** 0 to 10 */
-  academicWorksGrade?: number;
+  /** Required, 0 to 10 */
+  finalGrade: number;
+  /** Required, 0 to 10 */
+  examGrade: number;
+  /** Required, 0 to 10 */
+  academicWorksGrade: number;
 }
 
-/**
- * DisciplinesUpdateRequest (PATCH, all fields optional).
- * A grade sent as null clears it.
- */
-export type DisciplineUpdateRequest = Partial<
-  Pick<DisciplineCreateRequest, 'discipline' | 'courseId' | 'codClass' | 'academicTerm'>
-> & {
-  finalGrade?: number | null;
-  examGrade?: number | null;
-  academicWorksGrade?: number | null;
-};
+/** DisciplinesUpdateRequest (PATCH, all fields optional; omitted fields are unchanged). */
+export type DisciplineUpdateRequest = Partial<DisciplineCreateRequest>;
+
+/** Query filters of GET /disciplines. */
+export interface DisciplineFilters {
+  discipline?: string;
+  academicTerm?: string;
+  courseId?: number;
+}
