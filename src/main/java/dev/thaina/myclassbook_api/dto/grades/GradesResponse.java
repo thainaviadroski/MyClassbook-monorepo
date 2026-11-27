@@ -1,6 +1,7 @@
 package dev.thaina.myclassbook_api.dto.grades;
 
 import dev.thaina.myclassbook_api.entities.enums.GradeType;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -11,7 +12,10 @@ public record GradesResponse(
         String studentName,
         Long disciplineId,
         String discipline,
+        @Schema(description = GradeDocs.GRADE, example = "8.00")
         BigDecimal grade,
+        @Schema(description = GradeDocs.WEIGHTED_GRADE, example = "4.80")
+        BigDecimal weightedGrade,
         GradeType type,
         String description,
         LocalDateTime created

@@ -6,6 +6,7 @@ import dev.thaina.myclassbook_api.dto.grades.GradesUpdateRequest;
 import dev.thaina.myclassbook_api.entities.Disciplines;
 import dev.thaina.myclassbook_api.entities.Grades;
 import dev.thaina.myclassbook_api.entities.Students;
+import dev.thaina.myclassbook_api.service.GradeWeights;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -29,6 +30,7 @@ public class GradesMapper {
                 entity.getDiscipline().getId(),
                 entity.getDiscipline().getDiscipline(),
                 entity.getGrade(),
+                GradeWeights.round(GradeWeights.weightedGrade(entity)),
                 entity.getType(),
                 entity.getDescription(),
                 entity.getCreated()

@@ -3,6 +3,7 @@ package dev.thaina.myclassbook_api.entities;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -37,6 +38,18 @@ public class Disciplines {
     @Column(name = "academic_term", length = 6)
     private String academicTerm;
 
+    // Maximum final grade a student can reach in this discipline
+    @Column(name = "final_grade", precision = 4, scale = 2)
+    private BigDecimal finalGrade;
+
+    // Exam weight: an EXAM score (0 to 10) is worth score × examGrade / 10 in the final grade
+    @Column(name = "exam_grade", precision = 4, scale = 2)
+    private BigDecimal examGrade;
+
+    // Maximum points from academic works (GradeType ASSIGNMENT / PROJECT / PARTICIPATION)
+    @Column(name = "academic_works_grade", precision = 4, scale = 2)
+    private BigDecimal academicWorksGrade;
+
     @Column(name = "created")
     @CreationTimestamp
     private LocalDateTime created;
@@ -62,6 +75,9 @@ public class Disciplines {
         this.course = builder.course;
         this.codClasse = builder.codClasse;
         this.academicTerm = builder.academicTerm;
+        this.finalGrade = builder.finalGrade;
+        this.examGrade = builder.examGrade;
+        this.academicWorksGrade = builder.academicWorksGrade;
         this.students = builder.students;
     }
 
@@ -109,6 +125,30 @@ public class Disciplines {
         this.academicTerm = academicTerm;
     }
 
+    public BigDecimal getFinalGrade() {
+        return finalGrade;
+    }
+
+    public void setFinalGrade(BigDecimal finalGrade) {
+        this.finalGrade = finalGrade;
+    }
+
+    public BigDecimal getExamGrade() {
+        return examGrade;
+    }
+
+    public void setExamGrade(BigDecimal examGrade) {
+        this.examGrade = examGrade;
+    }
+
+    public BigDecimal getAcademicWorksGrade() {
+        return academicWorksGrade;
+    }
+
+    public void setAcademicWorksGrade(BigDecimal academicWorksGrade) {
+        this.academicWorksGrade = academicWorksGrade;
+    }
+
     public LocalDateTime getCreated() {
         return created;
     }
@@ -140,6 +180,9 @@ public class Disciplines {
         private Courses course;
         private String codClasse;
         private String academicTerm;
+        private BigDecimal finalGrade;
+        private BigDecimal examGrade;
+        private BigDecimal academicWorksGrade;
         private Set<Students> students = new HashSet<>();
 
         private Builder() {
@@ -167,6 +210,21 @@ public class Disciplines {
 
         public Builder academicTerm(String academicTerm) {
             this.academicTerm = academicTerm;
+            return this;
+        }
+
+        public Builder finalGrade(BigDecimal finalGrade) {
+            this.finalGrade = finalGrade;
+            return this;
+        }
+
+        public Builder examGrade(BigDecimal examGrade) {
+            this.examGrade = examGrade;
+            return this;
+        }
+
+        public Builder academicWorksGrade(BigDecimal academicWorksGrade) {
+            this.academicWorksGrade = academicWorksGrade;
             return this;
         }
 
