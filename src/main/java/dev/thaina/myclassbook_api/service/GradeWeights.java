@@ -60,8 +60,8 @@ public final class GradeWeights {
         return maxScore.min(BigDecimal.valueOf(EXAM_SCALE_MAX)).setScale(2, RoundingMode.DOWN);
     }
 
-    // Rounding applied to calculated values in responses
+    // Rounding applied to calculated values in responses: 1 decimal, any further digit rounds up (7.21 -> 7.3)
     public static BigDecimal round(BigDecimal value) {
-        return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
+        return value == null ? null : value.setScale(1, RoundingMode.UP);
     }
 }

@@ -83,7 +83,7 @@ class GradesServiceTest {
         GradesResponse response = service.create(request(GradeType.EXAM, "8"));
 
         assertThat(response.grade()).isEqualByComparingTo("8");
-        assertThat(response.weightedGrade()).hasToString("4.80");
+        assertThat(response.weightedGrade()).hasToString("4.8");
         verify(gradesRepository).save(argThat(g -> g.getGrade().compareTo(bd("8")) == 0));
     }
 
@@ -93,7 +93,7 @@ class GradesServiceTest {
 
         GradesResponse response = service.create(request(GradeType.EXAM, "10"));
 
-        assertThat(response.weightedGrade()).hasToString("6.00");
+        assertThat(response.weightedGrade()).hasToString("6.0");
     }
 
     @Test
@@ -118,7 +118,7 @@ class GradesServiceTest {
                 new GradesUpdateRequest(null, null, bd("9"), null, null));
 
         assertThat(response.grade()).isEqualByComparingTo("9");
-        assertThat(response.weightedGrade()).hasToString("5.40");
+        assertThat(response.weightedGrade()).hasToString("5.4");
         // The grade being edited is not counted as a duplicate
         verify(gradesRepository).existsByStudentIdAndDisciplineIdAndTypeAndIdNot(
                 STUDENT_ID, DISCIPLINE_ID, GradeType.EXAM, 10L);
@@ -131,7 +131,7 @@ class GradesServiceTest {
 
         assertThatThrownBy(() -> service.create(request(GradeType.ASSIGNMENT, "1.5")))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("academic works would total 4.50")
+                .hasMessageContaining("academic works would total 4.5")
                 .hasMessageContaining("academicWorksGrade is 4")
                 .hasMessageContaining("at most 1.00 points still fit");
     }
@@ -145,7 +145,7 @@ class GradesServiceTest {
         // 9 × 6 / 10 = 5.4; 5.4 + 5 = 10.4 > 10; highest score: (10 − 5) × 10 / 6 = 8.33
         assertThatThrownBy(() -> service.create(request(GradeType.EXAM, "9")))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("final grade would be 10.40")
+                .hasMessageContaining("final grade would be 10.4")
                 .hasMessageContaining("the highest exam score that still fits is 8.33");
     }
 
@@ -156,7 +156,7 @@ class GradesServiceTest {
 
         GradesResponse response = service.create(request(GradeType.EXAM, "8.33"));
 
-        assertThat(response.weightedGrade()).hasToString("5.00"); // 4.998
+        assertThat(response.weightedGrade()).hasToString("5.0"); // 4.998
     }
 
     @Test
@@ -170,10 +170,10 @@ class GradesServiceTest {
 
         assertThat(result).hasSize(1);
         StudentFinalGradeResponse row = result.getFirst();
-        assertThat(row.examScore()).hasToString("8.00");
-        assertThat(row.examGrade()).hasToString("4.80");
-        assertThat(row.academicWorksGrade()).hasToString("3.00");
-        assertThat(row.finalGrade()).hasToString("7.80");
+        assertThat(row.examScore()).hasToString("8.0");
+        assertThat(row.examGrade()).hasToString("4.8");
+        assertThat(row.academicWorksGrade()).hasToString("3.0");
+        assertThat(row.finalGrade()).hasToString("7.8");
         assertThat(row.maxExamGrade()).isEqualByComparingTo("6");
         assertThat(row.maxAcademicWorksGrade()).isEqualByComparingTo("4");
         assertThat(row.maxFinalGrade()).isEqualByComparingTo("10");
@@ -188,7 +188,7 @@ class GradesServiceTest {
         StudentFinalGradeResponse row = service.finalGrades(DISCIPLINE_ID, null).getFirst();
 
         assertThat(row.examScore()).isNull();
-        assertThat(row.examGrade()).hasToString("0.00");
-        assertThat(row.finalGrade()).hasToString("3.00");
+        assertThat(row.examGrade()).hasToString("0.0");
+        assertThat(row.finalGrade()).hasToString("3.0");
     }
 }

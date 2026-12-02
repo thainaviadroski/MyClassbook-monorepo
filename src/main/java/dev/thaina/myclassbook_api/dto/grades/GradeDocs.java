@@ -7,7 +7,7 @@ final class GradeDocs {
             + "(it is worth grade × discipline examGrade / 10 in the final grade). "
             + "Other types: points, added to the final grade as is.";
 
-    static final String WEIGHTED_GRADE = "What this grade adds to the student's final grade, rounded to 2 decimals. "
+    static final String WEIGHTED_GRADE = "What this grade adds to the student's final grade, rounded up to 1 decimal. "
             + "EXAM: grade × discipline examGrade / 10; other types: equal to grade.";
 
     private GradeDocs() {

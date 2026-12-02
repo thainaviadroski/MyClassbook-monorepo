@@ -14,7 +14,7 @@ public record GradesResponse(
         String discipline,
         @Schema(description = GradeDocs.GRADE, example = "8.00")
         BigDecimal grade,
-        @Schema(description = GradeDocs.WEIGHTED_GRADE, example = "4.80")
+        @Schema(description = GradeDocs.WEIGHTED_GRADE, example = "4.8")
         BigDecimal weightedGrade,
         GradeType type,
         String description,

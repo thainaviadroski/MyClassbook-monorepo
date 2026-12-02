@@ -21,8 +21,10 @@ class GradeWeightsTest {
         Disciplines discipline = discipline("6.5", "3.5", "10");
         // 7.33 × 6.5 / 10 = 4.7645
         assertThat(GradeWeights.examValue(bd("7.33"), discipline)).isEqualByComparingTo("4.7645");
-        assertThat(GradeWeights.round(bd("4.7645"))).hasToString("4.76");
-        assertThat(GradeWeights.round(bd("4.765"))).hasToString("4.77");
+        assertThat(GradeWeights.round(bd("4.7645"))).hasToString("4.8");
+        assertThat(GradeWeights.round(bd("4.71"))).hasToString("4.8");
+        assertThat(GradeWeights.round(bd("4.70"))).hasToString("4.7");
+        assertThat(GradeWeights.round(bd("4.75"))).hasToString("4.8");
     }
 
     @Test
