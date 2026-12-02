@@ -158,9 +158,9 @@ describe('DisciplineDetail', () => {
     // The exam cell shows the score (stored value / 0.4); totals use the stored value.
     expect(headers()).toEqual(['Estudante', 'Prova', 'Seminário', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '7.50 Valor: 3.00', '2.50', '2.50', '5.50'],
-      ['Bruno RA 002', '10.00 Valor: 4.00', '—', '0.00', '4.00'],
-      ['Carla RA 003', '—', '—', '0.00', '0.00'],
+      ['Ana RA 001', '7.50 Valor: 3.00', '2.50', '2.50', '5.5'],
+      ['Bruno RA 002', '10.00 Valor: 4.00', '—', '0.00', '4.0'],
+      ['Carla RA 003', '—', '—', '0.00', '0.0'],
     ]);
   });
 
@@ -173,9 +173,9 @@ describe('DisciplineDetail', () => {
 
     expect(headers()).toEqual(['Estudante', 'Prova', 'Prova', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '7.50 Valor: 3.00', '—', '0.00', '3.00'],
-      ['Bruno RA 002', '—', '1.00', '1.00', '1.00'],
-      ['Carla RA 003', '5.00 Valor: 2.00', '—', '0.00', '2.00'],
+      ['Ana RA 001', '7.50 Valor: 3.00', '—', '0.00', '3.0'],
+      ['Bruno RA 002', '—', '1.00', '1.00', '1.0'],
+      ['Carla RA 003', '5.00 Valor: 2.00', '—', '0.00', '2.0'],
     ]);
   });
 
@@ -183,8 +183,8 @@ describe('DisciplineDetail', () => {
     load([ana, bruno]);
     expect(headers()).toEqual(['Estudante', 'Prova', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '—', '0.00', '0.00'],
-      ['Bruno RA 002', '—', '0.00', '0.00'],
+      ['Ana RA 001', '—', '0.00', '0.0'],
+      ['Bruno RA 002', '—', '0.00', '0.0'],
     ]);
   });
 
@@ -213,7 +213,7 @@ describe('DisciplineDetail', () => {
     fixture.detectChanges();
     press('Escape');
     expect(cellInput()).toBeNull();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '0.00 Valor: 0.00', '0.00', '0.00']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '0.00 Valor: 0.00', '0.00', '0.0']);
   });
 
   it('accepts a decimal comma', () => {
@@ -236,7 +236,7 @@ describe('DisciplineDetail', () => {
     expect(create.request.body).toEqual({ disciplineId: 7, studentId: 11, grade: 4.8, type: 'EXAM', description: 'Prova' });
     create.flush(grade(20, 4.8, 'Prova'));
     fixture.detectChanges();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '8.00 Valor: 4.80', '2.00', '2.00', '6.80']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '8.00 Valor: 4.80', '2.00', '2.00', '6.8']);
   });
 
   it('takes exam scores from 0 to 10', () => {
@@ -289,7 +289,7 @@ describe('DisciplineDetail', () => {
     });
     create.flush(grade(2, 1, 'Relatório'));
     fixture.detectChanges();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '5.00', '1.00', '6.00', '6.00']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '5.00', '1.00', '6.00', '6.0']);
   });
 
   it('rejects reserved or repeated column names', () => {
@@ -419,7 +419,7 @@ describe('DisciplineDetail', () => {
     expect(page.querySelector('#discipline-action')?.textContent).toContain('1 estudante(s) cadastrado(s)');
     expect(page.querySelector<HTMLInputElement>('input[formControlName="name"]')!.value).toBe('');
     expect(findButton('Cadastrar estudante')!.disabled).toBeTrue();
-    expect(rowTexts()).toEqual([['Ana RA 001', '—', '0.00', '0.00']]);
+    expect(rowTexts()).toEqual([['Ana RA 001', '—', '0.00', '0.0']]);
   });
 
   it('reports a failed enrollment after creating the student', () => {
