@@ -25,6 +25,7 @@ import java.util.Optional;
 
 import static dev.thaina.myclassbook_api.support.GradeFixtures.*;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -55,7 +56,7 @@ class GradesControllerTest {
         student = student();
         when(studentsRepository.findById(STUDENT_ID)).thenReturn(Optional.of(student));
         when(disciplinesRepository.existsByIdAndStudentsId(DISCIPLINE_ID, STUDENT_ID)).thenReturn(true);
-        when(gradesRepository.sumGrades(anyLong(), anyLong(), any(), anyLong())).thenReturn(BigDecimal.ZERO);
+        when(gradesRepository.sumGrades(anyLong(), anyLong(), anyInt(), any(), anyLong())).thenReturn(BigDecimal.ZERO);
         when(gradesRepository.save(any(Grades.class))).thenAnswer(inv -> {
             Grades g = inv.getArgument(0);
             g.setId(10L);
@@ -70,10 +71,10 @@ class GradesControllerTest {
         return discipline;
     }
 
-    private ResultActions postGrade(String type, String grade) throws Exception {
+    private ResultActions postGrade(String type, String grade, String period) throws Exception {
         String body = """
-                {"studentId": %d, "disciplineId": %d, "grade": %s, "type": "%s"}
-                """.formatted(STUDENT_ID, DISCIPLINE_ID, grade, type);
+                {"studentId": %d, "disciplineId": %d, "grade": %s, "type": "%s", "period": %s}
+                """.formatted(STUDENT_ID, DISCIPLINE_ID, grade, type, period);
         return mockMvc.perform(post("/api/v1/grades").contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
@@ -81,9 +82,10 @@ class GradesControllerTest {
     void examEightWithExamGradeSixReturnsWeightedGrade() throws Exception {
         withDiscipline("6", "4", "10");
 
-        postGrade("EXAM", "8")
+        postGrade("EXAM", "8", "1")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.grade").value(8))
+                .andExpect(jsonPath("$.period").value(1))
                 .andExpect(jsonPath("$.weightedGrade").value(4.8));
     }
 
@@ -91,27 +93,36 @@ class GradesControllerTest {
     void examAboveTenIsRejected() throws Exception {
         withDiscipline("6", "4", "10");
 
-        postGrade("EXAM", "10.5")
+        postGrade("EXAM", "10.5", "1")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.grade").exists());
     }
 
     @Test
-    void examOfTenIsAccepted() throws Exception {
+    void periodAboveFourIsRejected() throws Exception {
         withDiscipline("6", "4", "10");
 
-        postGrade("EXAM", "10")
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.weightedGrade").value(6.0));
+        postGrade("EXAM", "8", "5")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.period").exists());
     }
 
     @Test
-    void secondExamIsRejected() throws Exception {
+    void examWithoutPeriodIsRejected() throws Exception {
         withDiscipline("6", "4", "10");
-        when(gradesRepository.existsByStudentIdAndDisciplineIdAndTypeAndIdNot(
-                STUDENT_ID, DISCIPLINE_ID, GradeType.EXAM, -1L)).thenReturn(true);
 
-        postGrade("EXAM", "7")
+        postGrade("EXAM", "8", "null")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.message", containsString("period is required")));
+    }
+
+    @Test
+    void secondExamInThePeriodIsRejected() throws Exception {
+        withDiscipline("6", "4", "10");
+        when(gradesRepository.existsByStudentIdAndDisciplineIdAndPeriodAndTypeAndIdNot(
+                STUDENT_ID, DISCIPLINE_ID, 1, GradeType.EXAM, -1L)).thenReturn(true);
+
+        postGrade("EXAM", "7", "1")
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message", containsString("already has an EXAM grade")));
     }
@@ -132,22 +143,21 @@ class GradesControllerTest {
     @Test
     void worksAboveAcademicWorksGradeAreRejected() throws Exception {
         withDiscipline("6", "4", "10");
-        when(gradesRepository.sumGrades(anyLong(), anyLong(), eq(GradeType.ACADEMIC_WORK_TYPES), anyLong()))
+        when(gradesRepository.sumGrades(anyLong(), anyLong(), anyInt(), eq(GradeType.ACADEMIC_WORK_TYPES), anyLong()))
                 .thenReturn(bd("3"));
 
-        postGrade("ASSIGNMENT", "1.5")
+        postGrade("ASSIGNMENT", "1.5", "1")
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message", containsString("academicWorksGrade")));
     }
 
     @Test
-    void examPlusWorksAboveFinalGradeIsRejected() throws Exception {
-        withDiscipline("6", null, "10");
-        when(gradesRepository.sumGrades(anyLong(), anyLong(), eq(GradeType.ACADEMIC_WORK_TYPES), anyLong()))
-                .thenReturn(bd("5"));
+    void recoveryWithoutPeriodIsAccepted() throws Exception {
+        withDiscipline("6", "4", "10");
 
-        postGrade("EXAM", "9")
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.message", containsString("the highest exam score that still fits is 8.33")));
+        postGrade("RECOVERY", "8", "null")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.period").value(nullValue()))
+                .andExpect(jsonPath("$.weightedGrade").value(8.0));
     }
 }

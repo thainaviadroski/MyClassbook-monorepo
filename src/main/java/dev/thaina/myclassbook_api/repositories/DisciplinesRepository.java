@@ -11,11 +11,11 @@ import java.util.List;
 public interface DisciplinesRepository extends JpaRepository<Disciplines, Long>, JpaSpecificationExecutor<Disciplines> {
 
     @Override
-    @EntityGraph(attributePaths = {"course"})
+    @EntityGraph(attributePaths = {"course", "gradeDistributions"})
     List<Disciplines> findAll();
 
     @Override
-    @EntityGraph(attributePaths = {"course"})
+    @EntityGraph(attributePaths = {"course", "gradeDistributions"})
     List<Disciplines> findAll(Specification<Disciplines> spec);
 
     boolean existsByIdAndStudentsId(Long id, Long studentId);

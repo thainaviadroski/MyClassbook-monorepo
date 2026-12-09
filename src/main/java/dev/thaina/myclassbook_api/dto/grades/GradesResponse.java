@@ -12,6 +12,8 @@ public record GradesResponse(
         String studentName,
         Long disciplineId,
         String discipline,
+        @Schema(description = GradeDocs.PERIOD, example = "1", nullable = true)
+        Integer period,
         @Schema(description = GradeDocs.GRADE, example = "8.00")
         BigDecimal grade,
         @Schema(description = GradeDocs.WEIGHTED_GRADE, example = "4.8")

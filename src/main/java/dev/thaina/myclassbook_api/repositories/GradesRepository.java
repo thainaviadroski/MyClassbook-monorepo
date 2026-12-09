@@ -30,16 +30,23 @@ public interface GradesRepository extends JpaRepository<Grades, Long> {
     boolean existsByStudentIdAndDisciplineIdAndTypeAndIdNot(Long studentId, Long disciplineId,
                                                             GradeType type, Long excludeGradeId);
 
-    // Sum of a student's grades of the given types in a discipline, ignoring the grade being edited
+    // Same, within one period of the discipline
+    boolean existsByStudentIdAndDisciplineIdAndPeriodAndTypeAndIdNot(Long studentId, Long disciplineId,
+                                                                     Integer period, GradeType type,
+                                                                     Long excludeGradeId);
+
+    // Sum of a student's grades of the given types in a period of a discipline, ignoring the grade being edited
     @Query("""
             select coalesce(sum(g.grade), 0) from Grades g
             where g.student.id = :studentId
               and g.discipline.id = :disciplineId
+              and g.period = :period
               and g.type in :types
               and g.id <> :excludeGradeId
             """)
     BigDecimal sumGrades(@Param("studentId") Long studentId,
                          @Param("disciplineId") Long disciplineId,
+                         @Param("period") Integer period,
                          @Param("types") Collection<GradeType> types,
                          @Param("excludeGradeId") Long excludeGradeId);
 }

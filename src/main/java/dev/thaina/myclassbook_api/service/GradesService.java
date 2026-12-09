@@ -3,8 +3,10 @@ package dev.thaina.myclassbook_api.service;
 import dev.thaina.myclassbook_api.dto.grades.GradesCreateRequest;
 import dev.thaina.myclassbook_api.dto.grades.GradesResponse;
 import dev.thaina.myclassbook_api.dto.grades.GradesUpdateRequest;
+import dev.thaina.myclassbook_api.dto.grades.PeriodFinalGradeResponse;
 import dev.thaina.myclassbook_api.dto.grades.StudentFinalGradeResponse;
 import dev.thaina.myclassbook_api.entities.Disciplines;
+import dev.thaina.myclassbook_api.entities.GradeDistributions;
 import dev.thaina.myclassbook_api.entities.Grades;
 import dev.thaina.myclassbook_api.entities.Students;
 import dev.thaina.myclassbook_api.entities.enums.GradeType;
@@ -24,7 +26,7 @@ import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -76,11 +78,12 @@ public class GradesService {
         Disciplines discipline = getDiscipline(request.disciplineId());
 
         Grades newGrade = gradesMapper.toEntity(request, student, discipline);
+        ensureValidPeriod(newGrade);
         ensureWithinDisciplineLimits(newGrade);
         enrollIfNeeded(student, discipline);
         Grades grade = gradesRepository.save(newGrade);
-        log.info("event=GRADE_CREATED gradeId={} studentId={} disciplineId={}",
-                grade.getId(), student.getId(), discipline.getId());
+        log.info("event=GRADE_CREATED gradeId={} studentId={} disciplineId={} period={}",
+                grade.getId(), student.getId(), discipline.getId(), grade.getPeriod());
         return gradesMapper.toResponse(grade);
     }
 
@@ -100,20 +103,25 @@ public class GradesService {
         }
 
         gradesMapper.updateEntity(grade, request);
+        // A grade turned into RECOVERY leaves its period for the extra recovery period
+        if (grade.getType().isRecovery() && request.period() == null) {
+            grade.setPeriod(null);
+        }
+        // Checked before any query, so an invalid period never reaches the database through an auto flush
+        ensureValidPeriod(grade);
         ensureWithinDisciplineLimits(grade);
 
         // Flush now so constraint violations surface here (mapped to 409) instead of failing at commit
         Grades updated = gradesRepository.saveAndFlush(grade);
-        log.info("event=GRADE_UPDATED gradeId={} studentId={} disciplineId={}",
-                id, updated.getStudent().getId(), updated.getDiscipline().getId());
+        log.info("event=GRADE_UPDATED gradeId={} studentId={} disciplineId={} period={}",
+                id, updated.getStudent().getId(), updated.getDiscipline().getId(), updated.getPeriod());
         return gradesMapper.toResponse(updated);
     }
 
     /**
      * Final grade of the students enrolled in a discipline (or of one student, when studentId is given):
-     * - exam part: exam score × examGrade / 10; a RECOVERY grade replaces it when higher
-     * - academic works part: sum of ASSIGNMENT / PROJECT / PARTICIPATION grades
-     * - final grade: exam part + academic works part
+     * the grade of each period, their average and, when the average is below 7, the extra recovery period.
+     * See {@link FinalGradeCalculator}.
      */
     @Transactional(readOnly = true)
     public List<StudentFinalGradeResponse> finalGrades(Long disciplineId, Long studentId) {
@@ -137,8 +145,9 @@ public class GradesService {
                 .collect(Collectors.groupingBy(g -> g.getStudent().getId()));
 
         List<StudentFinalGradeResponse> result = students.stream()
-                .map(student -> calculateFinalGrade(discipline, student,
-                        gradesByStudent.getOrDefault(student.getId(), List.of())))
+                .map(student -> toFinalGradeResponse(discipline, student,
+                        FinalGradeCalculator.calculate(discipline,
+                                gradesByStudent.getOrDefault(student.getId(), List.of()))))
                 .toList();
         log.info("event=FINAL_GRADES_CALCULATED disciplineId={} studentId={} count={}",
                 disciplineId, studentId, result.size());
@@ -176,82 +185,135 @@ public class GradesService {
     }
 
     /**
-     * Validates the grade (already holding its final type and value, on create and on PATCH) against the
-     * discipline's grade distribution. Values are compared without rounding.
-     * <ul>
-     *   <li>EXAM: one per student and discipline; the score (0 to 10, checked by the request) is worth
-     *       score × examGrade / 10, so it never exceeds examGrade on its own.</li>
-     *   <li>ASSIGNMENT / PROJECT / PARTICIPATION: their sum cannot exceed academicWorksGrade.</li>
-     *   <li>EXAM value + academic works cannot exceed finalGrade.</li>
-     *   <li>RECOVERY: rule still to be defined; keeps the previous check (on its own it cannot exceed examGrade).</li>
-     * </ul>
-     * Limits not configured (null) are not checked.
+     * RECOVERY belongs to the extra recovery period and has no period; every other type needs a period
+     * that exists in the discipline's grade distribution.
      */
-    private void ensureWithinDisciplineLimits(Grades grade) {
+    private void ensureValidPeriod(Grades grade) {
         Disciplines discipline = grade.getDiscipline();
         GradeType type = grade.getType();
-        Long studentId = grade.getStudent().getId();
-        // A new grade has no id yet; -1 excludes nothing
-        Long excludeId = grade.getId() != null ? grade.getId() : -1L;
+        Integer period = grade.getPeriod();
 
-        if (type == GradeType.RECOVERY) {
-            ensureRecoveryWithinExamGrade(grade);
+        if (type.isRecovery()) {
+            if (period != null) {
+                rejectPeriod(grade, "RECOVERY_WITH_PERIOD", "RECOVERY grades belong to the extra recovery period "
+                        + "and take no period");
+            }
             return;
         }
-
-        if (type.isExam() && gradesRepository.existsByStudentIdAndDisciplineIdAndTypeAndIdNot(
-                studentId, discipline.getId(), GradeType.EXAM, excludeId)) {
-            log.warn("event=GRADE_REJECTED reason=DUPLICATE_EXAM studentId={} disciplineId={}",
-                    studentId, discipline.getId());
-            throw new BusinessRuleException("Student " + studentId + " already has an EXAM grade in discipline "
-                    + discipline.getId() + "; use PATCH /api/v1/grades/{id} to change it");
+        if (period == null) {
+            rejectPeriod(grade, "PERIOD_REQUIRED", "period is required for " + type + " grades ("
+                    + describePeriods(discipline) + ")");
         }
-
-        BigDecimal otherWorks = gradesRepository.sumGrades(studentId, discipline.getId(),
-                GradeType.ACADEMIC_WORK_TYPES, excludeId);
-        BigDecimal examValue;
-        BigDecimal works;
-        if (type.isExam()) {
-            examValue = GradeWeights.examValue(grade.getGrade(), discipline);
-            works = otherWorks;
-        } else {
-            BigDecimal examScore = gradesRepository.sumGrades(studentId, discipline.getId(),
-                    GradeType.EXAM_TYPES, excludeId);
-            examValue = GradeWeights.examValue(examScore, discipline);
-            works = otherWorks.add(grade.getGrade());
-
-            BigDecimal worksLimit = discipline.getAcademicWorksGrade();
-            if (worksLimit != null && works.compareTo(worksLimit) > 0) {
-                log.warn("event=GRADE_REJECTED reason=EXCEEDS_ACADEMIC_WORKS_GRADE studentId={} disciplineId={} type={} works={} limit={}",
-                        studentId, discipline.getId(), type, works, worksLimit);
-                throw new BusinessRuleException("Grade exceeds the discipline limit: academic works would total "
-                        + GradeWeights.round(works) + " but academicWorksGrade is " + worksLimit
-                        + "; at most " + floor(worksLimit.subtract(otherWorks)) + " points still fit");
-            }
-        }
-
-        BigDecimal finalLimit = discipline.getFinalGrade();
-        BigDecimal total = examValue.add(works);
-        if (finalLimit != null && total.compareTo(finalLimit) > 0) {
-            String stillFits = type.isExam()
-                    ? "the highest exam score that still fits is "
-                        + GradeWeights.maxExamScoreFor(finalLimit.subtract(works), discipline)
-                    : "at most " + floor(finalLimit.subtract(examValue).subtract(otherWorks)) + " points still fit";
-            log.warn("event=GRADE_REJECTED reason=EXCEEDS_FINAL_GRADE studentId={} disciplineId={} type={} total={} limit={}",
-                    studentId, discipline.getId(), type, total, finalLimit);
-            throw new BusinessRuleException("Grade exceeds the discipline limit: final grade would be "
-                    + GradeWeights.round(total) + " but finalGrade is " + finalLimit + "; " + stillFits);
+        if (discipline.distributionFor(period).isEmpty()) {
+            rejectPeriod(grade, "PERIOD_NOT_IN_DISTRIBUTION", "Discipline " + discipline.getId()
+                    + " has no period " + period + " (" + describePeriods(discipline) + ")");
         }
     }
 
-    // RECOVERY replaces the exam part in the final grade, so on its own it cannot exceed examGrade
-    private void ensureRecoveryWithinExamGrade(Grades grade) {
-        BigDecimal limit = grade.getDiscipline().getExamGrade();
-        if (limit != null && grade.getGrade().compareTo(limit) > 0) {
-            log.warn("event=GRADE_REJECTED reason=EXCEEDS_EXAM_GRADE studentId={} disciplineId={} type=RECOVERY grade={} limit={}",
-                    grade.getStudent().getId(), grade.getDiscipline().getId(), grade.getGrade(), limit);
+    private void rejectPeriod(Grades grade, String reason, String message) {
+        log.warn("event=GRADE_REJECTED reason={} studentId={} disciplineId={} type={} period={}",
+                reason, grade.getStudent().getId(), grade.getDiscipline().getId(), grade.getType(), grade.getPeriod());
+        throw new BusinessRuleException(message);
+    }
+
+    private static String describePeriods(Disciplines discipline) {
+        List<GradeDistributions> distributions = discipline.getGradeDistributions();
+        if (distributions.isEmpty()) {
+            return "the discipline has no grade distribution";
+        }
+        return distributions.getFirst().getPeriodType() + " periods: "
+                + distributions.stream().map(d -> String.valueOf(d.getPeriod())).collect(Collectors.joining(", "));
+    }
+
+    /**
+     * Validates the grade (already holding its final type, period and value, on create and on PATCH) against
+     * the grade distribution of its period. Values are compared without rounding.
+     * <ul>
+     *   <li>EXAM: one per student, discipline and period; the score (0 to 10, checked by the request) is worth
+     *       score × examGrade / 10, so it never exceeds examGrade.</li>
+     *   <li>ASSIGNMENT / PROJECT / PARTICIPATION: their sum in the period cannot exceed academicWorksGrade.</li>
+     *   <li>Since examGrade + academicWorksGrade ≤ finalGrade, a period grade within both never exceeds finalGrade.</li>
+     *   <li>RECOVERY: see {@link #ensureRecoveryAllowed(Grades)}.</li>
+     * </ul>
+     */
+    private void ensureWithinDisciplineLimits(Grades grade) {
+        if (grade.getType().isRecovery()) {
+            ensureRecoveryAllowed(grade);
+            return;
+        }
+
+        Disciplines discipline = grade.getDiscipline();
+        GradeType type = grade.getType();
+        Integer period = grade.getPeriod();
+        Long studentId = grade.getStudent().getId();
+        // A new grade has no id yet; -1 excludes nothing
+        Long excludeId = grade.getId() != null ? grade.getId() : -1L;
+        GradeDistributions distribution = discipline.distributionFor(period).orElseThrow();
+
+        if (type.isExam()) {
+            if (gradesRepository.existsByStudentIdAndDisciplineIdAndPeriodAndTypeAndIdNot(
+                    studentId, discipline.getId(), period, GradeType.EXAM, excludeId)) {
+                log.warn("event=GRADE_REJECTED reason=DUPLICATE_EXAM studentId={} disciplineId={} period={}",
+                        studentId, discipline.getId(), period);
+                throw new BusinessRuleException("Student " + studentId + " already has an EXAM grade in period "
+                        + period + " of discipline " + discipline.getId() + "; use PATCH /api/v1/grades/{id} to change it");
+            }
+            return;
+        }
+
+        BigDecimal otherWorks = gradesRepository.sumGrades(studentId, discipline.getId(), period,
+                GradeType.ACADEMIC_WORK_TYPES, excludeId);
+        BigDecimal works = otherWorks.add(grade.getGrade());
+        BigDecimal worksLimit = distribution.getAcademicWorksGrade();
+        if (works.compareTo(worksLimit) > 0) {
+            log.warn("event=GRADE_REJECTED reason=EXCEEDS_ACADEMIC_WORKS_GRADE studentId={} disciplineId={} period={} type={} works={} limit={}",
+                    studentId, discipline.getId(), period, type, works, worksLimit);
+            throw new BusinessRuleException("Grade exceeds the period limit: academic works of period " + period
+                    + " would total " + GradeWeights.round(works) + " but academicWorksGrade is " + worksLimit
+                    + "; at most " + floor(worksLimit.subtract(otherWorks)) + " points still fit");
+        }
+    }
+
+    /**
+     * RECOVERY is the grade of the extra recovery period:
+     * <ul>
+     *   <li>at most the discipline's recoveryGrade;</li>
+     *   <li>one per student and discipline;</li>
+     *   <li>only for a student whose average of the periods is below 7.</li>
+     * </ul>
+     */
+    private void ensureRecoveryAllowed(Grades grade) {
+        Disciplines discipline = grade.getDiscipline();
+        Long studentId = grade.getStudent().getId();
+        Long excludeId = grade.getId() != null ? grade.getId() : -1L;
+
+        BigDecimal limit = discipline.getRecoveryGrade();
+        if (grade.getGrade().compareTo(limit) > 0) {
+            log.warn("event=GRADE_REJECTED reason=EXCEEDS_RECOVERY_GRADE studentId={} disciplineId={} grade={} limit={}",
+                    studentId, discipline.getId(), grade.getGrade(), limit);
             throw new BusinessRuleException("Grade exceeds the discipline limit: RECOVERY grade is "
-                    + grade.getGrade() + " but examGrade is " + limit);
+                    + grade.getGrade() + " but recoveryGrade is " + limit);
+        }
+
+        if (gradesRepository.existsByStudentIdAndDisciplineIdAndTypeAndIdNot(
+                studentId, discipline.getId(), GradeType.RECOVERY, excludeId)) {
+            log.warn("event=GRADE_REJECTED reason=DUPLICATE_RECOVERY studentId={} disciplineId={}",
+                    studentId, discipline.getId());
+            throw new BusinessRuleException("Student " + studentId + " already has a RECOVERY grade in discipline "
+                    + discipline.getId() + "; use PATCH /api/v1/grades/{id} to change it");
+        }
+
+        List<Grades> periodGrades = gradesRepository.findByStudentIdAndDisciplineId(studentId, discipline.getId())
+                .stream()
+                .filter(g -> g != grade && !Objects.equals(g.getId(), grade.getId()))
+                .toList();
+        BigDecimal average = FinalGradeCalculator.calculate(discipline, periodGrades).average();
+        if (!FinalGradeCalculator.isBelowPassing(average)) {
+            log.warn("event=GRADE_REJECTED reason=RECOVERY_NOT_REQUIRED studentId={} disciplineId={} average={}",
+                    studentId, discipline.getId(), average);
+            throw new BusinessRuleException("Student " + studentId + " does not need recovery in discipline "
+                    + discipline.getId() + ": the average is " + GradeWeights.round(average)
+                    + " and the recovery applies only below " + FinalGradeCalculator.PASSING_AVERAGE);
         }
     }
 
@@ -260,56 +322,32 @@ public class GradesService {
         return value.max(BigDecimal.ZERO).setScale(2, RoundingMode.DOWN);
     }
 
-    private StudentFinalGradeResponse calculateFinalGrade(Disciplines discipline, Students student,
-                                                          List<Grades> grades) {
-        boolean hasExam = grades.stream().anyMatch(g -> g.getType().isExam());
-        BigDecimal examScore = sumOf(grades, GradeType.EXAM_TYPES);
-        BigDecimal worksSum = sumOf(grades, GradeType.ACADEMIC_WORK_TYPES);
-
-        // The caps never apply to grades validated by ensureWithinDisciplineLimits; they keep the result
-        // inside the distribution for RECOVERY grades and for disciplines without limits configured
-        BigDecimal exam = cap(GradeWeights.examValue(examScore, discipline), discipline.getExamGrade());
-        BigDecimal bestRecovery = grades.stream()
-                .filter(g -> g.getType() == GradeType.RECOVERY)
-                .map(Grades::getGrade)
-                .max(Comparator.naturalOrder())
-                .orElse(null);
-        if (bestRecovery != null) {
-            exam = exam.max(cap(bestRecovery, discipline.getExamGrade()));
-        }
-
-        BigDecimal works = cap(worksSum, discipline.getAcademicWorksGrade());
-        BigDecimal finalGrade = cap(exam.add(works), discipline.getFinalGrade());
-
+    private StudentFinalGradeResponse toFinalGradeResponse(Disciplines discipline, Students student,
+                                                           FinalGradeCalculator.Result result) {
+        List<PeriodFinalGradeResponse> periods = result.periods().stream()
+                .map(p -> new PeriodFinalGradeResponse(
+                        p.distribution().getPeriodType(),
+                        p.distribution().getPeriod(),
+                        GradeWeights.round(p.examScore()),
+                        GradeWeights.round(p.exam()),
+                        p.distribution().getExamGrade(),
+                        GradeWeights.round(p.works()),
+                        p.distribution().getAcademicWorksGrade(),
+                        GradeWeights.round(p.total()),
+                        p.distribution().getFinalGrade()))
+                .toList();
         return new StudentFinalGradeResponse(
                 student.getId(),
                 student.getName(),
                 discipline.getId(),
                 discipline.getDiscipline(),
-                hasExam ? scale(examScore) : null,
-                scale(exam),
-                discipline.getExamGrade(),
-                scale(works),
-                discipline.getAcademicWorksGrade(),
-                scale(finalGrade),
-                discipline.getFinalGrade()
+                periods,
+                GradeWeights.round(result.average()),
+                result.recoveryRequired(),
+                GradeWeights.round(result.recovery()),
+                discipline.getRecoveryGrade(),
+                GradeWeights.round(result.finalGrade())
         );
-    }
-
-    private static BigDecimal sumOf(List<Grades> grades, Set<GradeType> types) {
-        return grades.stream()
-                .filter(g -> types.contains(g.getType()))
-                .map(Grades::getGrade)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    // Limits not configured (null) mean no cap
-    private static BigDecimal cap(BigDecimal value, BigDecimal limit) {
-        return limit == null ? value : value.min(limit);
-    }
-
-    private static BigDecimal scale(BigDecimal value) {
-        return GradeWeights.round(value);
     }
 
     /**

@@ -3,6 +3,7 @@ package dev.thaina.myclassbook_api.service;
 import dev.thaina.myclassbook_api.dto.grades.GradesCreateRequest;
 import dev.thaina.myclassbook_api.dto.grades.GradesResponse;
 import dev.thaina.myclassbook_api.dto.grades.GradesUpdateRequest;
+import dev.thaina.myclassbook_api.dto.grades.PeriodFinalGradeResponse;
 import dev.thaina.myclassbook_api.dto.grades.StudentFinalGradeResponse;
 import dev.thaina.myclassbook_api.entities.Disciplines;
 import dev.thaina.myclassbook_api.entities.Grades;
@@ -29,6 +30,7 @@ import static dev.thaina.myclassbook_api.support.GradeFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -52,7 +54,7 @@ class GradesServiceTest {
         student = student();
         when(studentsRepository.findById(STUDENT_ID)).thenReturn(Optional.of(student));
         when(disciplinesRepository.existsByIdAndStudentsId(DISCIPLINE_ID, STUDENT_ID)).thenReturn(true);
-        when(gradesRepository.sumGrades(anyLong(), anyLong(), any(), anyLong())).thenReturn(BigDecimal.ZERO);
+        when(gradesRepository.sumGrades(anyLong(), anyLong(), anyInt(), any(), anyLong())).thenReturn(BigDecimal.ZERO);
         when(gradesRepository.save(any(Grades.class))).thenAnswer(inv -> {
             Grades g = inv.getArgument(0);
             g.setId(10L);
@@ -68,43 +70,65 @@ class GradesServiceTest {
     }
 
     private void existingWorks(String sum) {
-        when(gradesRepository.sumGrades(anyLong(), anyLong(), eq(GradeType.ACADEMIC_WORK_TYPES), anyLong()))
+        when(gradesRepository.sumGrades(anyLong(), anyLong(), anyInt(), eq(GradeType.ACADEMIC_WORK_TYPES), anyLong()))
                 .thenReturn(bd(sum));
     }
 
-    private GradesCreateRequest request(GradeType type, String grade) {
-        return new GradesCreateRequest(STUDENT_ID, DISCIPLINE_ID, bd(grade), type, null);
+    private GradesCreateRequest request(GradeType type, String grade, Integer period) {
+        return new GradesCreateRequest(STUDENT_ID, DISCIPLINE_ID, bd(grade), type, period, null);
     }
 
     @Test
     void examStoresTheScoreAndReturnsTheWeightedGrade() {
         withDiscipline("6", "4", "10");
 
-        GradesResponse response = service.create(request(GradeType.EXAM, "8"));
+        GradesResponse response = service.create(request(GradeType.EXAM, "8", 1));
 
         assertThat(response.grade()).isEqualByComparingTo("8");
+        assertThat(response.period()).isEqualTo(1);
         assertThat(response.weightedGrade()).hasToString("4.8");
-        verify(gradesRepository).save(argThat(g -> g.getGrade().compareTo(bd("8")) == 0));
+        verify(gradesRepository).save(argThat(g -> g.getGrade().compareTo(bd("8")) == 0 && g.getPeriod() == 1));
     }
 
     @Test
-    void examOfTenIsAccepted() {
-        withDiscipline("6", "4", "10");
+    void examUsesTheExamGradeOfItsPeriod() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        discipline.distributionFor(2).orElseThrow().setExamGrade(bd("5"));
 
-        GradesResponse response = service.create(request(GradeType.EXAM, "10"));
+        GradesResponse response = service.create(request(GradeType.EXAM, "10", 2));
 
-        assertThat(response.weightedGrade()).hasToString("6.0");
+        assertThat(response.weightedGrade()).hasToString("5.0");
     }
 
     @Test
-    void secondExamOfTheSameStudentIsRejected() {
+    void periodIsRequiredForPeriodGrades() {
         withDiscipline("6", "4", "10");
-        when(gradesRepository.existsByStudentIdAndDisciplineIdAndTypeAndIdNot(
-                STUDENT_ID, DISCIPLINE_ID, GradeType.EXAM, -1L)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.create(request(GradeType.EXAM, "7")))
+        assertThatThrownBy(() -> service.create(request(GradeType.EXAM, "8", null)))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("already has an EXAM grade")
+                .hasMessageContaining("period is required")
+                .hasMessageContaining("SEMESTER periods: 1, 2");
+    }
+
+    @Test
+    void periodOutsideTheDistributionIsRejected() {
+        withDiscipline("6", "4", "10");
+
+        assertThatThrownBy(() -> service.create(request(GradeType.ASSIGNMENT, "1", 3)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("has no period 3");
+        verify(gradesRepository, never()).save(any());
+    }
+
+    @Test
+    void secondExamInTheSamePeriodIsRejected() {
+        withDiscipline("6", "4", "10");
+        when(gradesRepository.existsByStudentIdAndDisciplineIdAndPeriodAndTypeAndIdNot(
+                STUDENT_ID, DISCIPLINE_ID, 1, GradeType.EXAM, -1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create(request(GradeType.EXAM, "7", 1)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("already has an EXAM grade in period 1")
                 .hasMessageContaining("PATCH");
     }
 
@@ -115,80 +139,130 @@ class GradesServiceTest {
         when(gradesRepository.findById(10L)).thenReturn(Optional.of(exam));
 
         GradesResponse response = service.update(10L,
-                new GradesUpdateRequest(null, null, bd("9"), null, null));
+                new GradesUpdateRequest(null, null, bd("9"), null, null, null));
 
         assertThat(response.grade()).isEqualByComparingTo("9");
         assertThat(response.weightedGrade()).hasToString("5.4");
         // The grade being edited is not counted as a duplicate
-        verify(gradesRepository).existsByStudentIdAndDisciplineIdAndTypeAndIdNot(
-                STUDENT_ID, DISCIPLINE_ID, GradeType.EXAM, 10L);
+        verify(gradesRepository).existsByStudentIdAndDisciplineIdAndPeriodAndTypeAndIdNot(
+                STUDENT_ID, DISCIPLINE_ID, 1, GradeType.EXAM, 10L);
     }
 
     @Test
-    void academicWorksAboveAcademicWorksGradeAreRejected() {
+    void academicWorksAboveThePeriodLimitAreRejected() {
         withDiscipline("6", "4", "10");
         existingWorks("3");
 
-        assertThatThrownBy(() -> service.create(request(GradeType.ASSIGNMENT, "1.5")))
+        assertThatThrownBy(() -> service.create(request(GradeType.ASSIGNMENT, "1.5", 2)))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("academic works would total 4.5")
+                .hasMessageContaining("academic works of period 2 would total 4.5")
                 .hasMessageContaining("academicWorksGrade is 4")
                 .hasMessageContaining("at most 1.00 points still fit");
     }
 
     @Test
-    void examPlusWorksAboveFinalGradeIsRejectedWithTheHighestScoreThatFits() {
-        // academicWorksGrade not configured, so only finalGrade limits the works
-        withDiscipline("6", null, "10");
-        existingWorks("5");
+    void recoveryWithAPeriodIsRejected() {
+        withDiscipline("6", "4", "10");
 
-        // 9 × 6 / 10 = 5.4; 5.4 + 5 = 10.4 > 10; highest score: (10 − 5) × 10 / 6 = 8.33
-        assertThatThrownBy(() -> service.create(request(GradeType.EXAM, "9")))
+        assertThatThrownBy(() -> service.create(request(GradeType.RECOVERY, "8", 1)))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("final grade would be 10.4")
-                .hasMessageContaining("the highest exam score that still fits is 8.33");
+                .hasMessageContaining("take no period");
     }
 
     @Test
-    void highestScoreInTheMessageIsAccepted() {
-        withDiscipline("6", null, "10");
-        existingWorks("5");
-
-        GradesResponse response = service.create(request(GradeType.EXAM, "8.33"));
-
-        assertThat(response.weightedGrade()).hasToString("5.0"); // 4.998
-    }
-
-    @Test
-    void finalGradesUseTheExamWeight() {
+    void recoveryAboveTheRecoveryGradeIsRejected() {
         Disciplines discipline = withDiscipline("6", "4", "10");
+        discipline.setRecoveryGrade(bd("6"));
+
+        assertThatThrownBy(() -> service.create(request(GradeType.RECOVERY, "6.5", null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("recoveryGrade is 6");
+    }
+
+    @Test
+    void recoveryIsAcceptedWhenTheAverageIsBelowSeven() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        when(gradesRepository.findByStudentIdAndDisciplineId(STUDENT_ID, DISCIPLINE_ID)).thenReturn(List.of(
+                grade(1L, student, discipline, GradeType.EXAM, "8", 1),
+                grade(2L, student, discipline, GradeType.EXAM, "8", 2)));
+
+        GradesResponse response = service.create(request(GradeType.RECOVERY, "9", null));
+
+        assertThat(response.period()).isNull();
+        assertThat(response.weightedGrade()).hasToString("9.0");
+    }
+
+    @Test
+    void recoveryIsRejectedWhenTheAverageIsSevenOrMore() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        // Both periods: 10 × 6 / 10 + 1 = 7.0
+        when(gradesRepository.findByStudentIdAndDisciplineId(STUDENT_ID, DISCIPLINE_ID)).thenReturn(List.of(
+                grade(1L, student, discipline, GradeType.EXAM, "10", 1),
+                grade(2L, student, discipline, GradeType.ASSIGNMENT, "1", 1),
+                grade(3L, student, discipline, GradeType.EXAM, "10", 2),
+                grade(4L, student, discipline, GradeType.ASSIGNMENT, "1", 2)));
+
+        assertThatThrownBy(() -> service.create(request(GradeType.RECOVERY, "9", null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("does not need recovery")
+                .hasMessageContaining("the average is 7.0");
+    }
+
+    @Test
+    void secondRecoveryIsRejected() {
+        withDiscipline("6", "4", "10");
+        when(gradesRepository.existsByStudentIdAndDisciplineIdAndTypeAndIdNot(
+                STUDENT_ID, DISCIPLINE_ID, GradeType.RECOVERY, -1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create(request(GradeType.RECOVERY, "9", null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("already has a RECOVERY grade");
+    }
+
+    @Test
+    void patchingAGradeToRecoveryClearsItsPeriod() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        Grades work = grade(10L, student, discipline, GradeType.ASSIGNMENT, "3");
+        when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
+
+        GradesResponse response = service.update(10L,
+                new GradesUpdateRequest(null, null, null, GradeType.RECOVERY, null, null));
+
+        assertThat(response.type()).isEqualTo(GradeType.RECOVERY);
+        assertThat(response.period()).isNull();
+    }
+
+    @Test
+    void finalGradesAverageThePeriodsAndApplyTheRecovery() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        // Period 1: 4.8 + 3 = 7.8; period 2: nothing = 0; average 3.9; recovery 8 -> (3.9 + 8) / 2 = 5.95
         when(gradesRepository.findByDisciplineId(DISCIPLINE_ID)).thenReturn(List.of(
-                grade(10L, student, discipline, GradeType.EXAM, "8"),
-                grade(11L, student, discipline, GradeType.ASSIGNMENT, "3")));
+                grade(10L, student, discipline, GradeType.EXAM, "8", 1),
+                grade(11L, student, discipline, GradeType.ASSIGNMENT, "3", 1),
+                grade(12L, student, discipline, GradeType.RECOVERY, "8")));
 
         List<StudentFinalGradeResponse> result = service.finalGrades(DISCIPLINE_ID, null);
 
         assertThat(result).hasSize(1);
         StudentFinalGradeResponse row = result.getFirst();
-        assertThat(row.examScore()).hasToString("8.0");
-        assertThat(row.examGrade()).hasToString("4.8");
-        assertThat(row.academicWorksGrade()).hasToString("3.0");
-        assertThat(row.finalGrade()).hasToString("7.8");
-        assertThat(row.maxExamGrade()).isEqualByComparingTo("6");
-        assertThat(row.maxAcademicWorksGrade()).isEqualByComparingTo("4");
-        assertThat(row.maxFinalGrade()).isEqualByComparingTo("10");
-    }
+        assertThat(row.periods()).hasSize(2);
+        PeriodFinalGradeResponse first = row.periods().getFirst();
+        assertThat(first.period()).isEqualTo(1);
+        assertThat(first.examScore()).hasToString("8.0");
+        assertThat(first.examGrade()).hasToString("4.8");
+        assertThat(first.academicWorksGrade()).hasToString("3.0");
+        assertThat(first.finalGrade()).hasToString("7.8");
+        assertThat(first.maxExamGrade()).isEqualByComparingTo("6");
+        assertThat(first.maxAcademicWorksGrade()).isEqualByComparingTo("4");
+        assertThat(first.maxFinalGrade()).isEqualByComparingTo("10");
+        PeriodFinalGradeResponse second = row.periods().get(1);
+        assertThat(second.examScore()).isNull();
+        assertThat(second.finalGrade()).hasToString("0.0");
 
-    @Test
-    void finalGradesWithoutExamHaveNullExamScore() {
-        Disciplines discipline = withDiscipline("6", "4", "10");
-        when(gradesRepository.findByDisciplineId(DISCIPLINE_ID)).thenReturn(List.of(
-                grade(11L, student, discipline, GradeType.ASSIGNMENT, "3")));
-
-        StudentFinalGradeResponse row = service.finalGrades(DISCIPLINE_ID, null).getFirst();
-
-        assertThat(row.examScore()).isNull();
-        assertThat(row.examGrade()).hasToString("0.0");
-        assertThat(row.finalGrade()).hasToString("3.0");
+        assertThat(row.average()).hasToString("3.9");
+        assertThat(row.recoveryRequired()).isTrue();
+        assertThat(row.recoveryGrade()).hasToString("8.0");
+        assertThat(row.maxRecoveryGrade()).isEqualByComparingTo(RECOVERY_GRADE);
+        assertThat(row.finalGrade()).hasToString("6.0"); // 5.95 rounded up
     }
 }

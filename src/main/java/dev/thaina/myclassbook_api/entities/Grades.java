@@ -12,7 +12,8 @@ import java.time.LocalDateTime;
         name = "grades",
         indexes = {
                 @Index(name = "idx_grades_student_discipline", columnList = "student_id, discipline_id"),
-                @Index(name = "idx_grades_discipline", columnList = "discipline_id")
+                @Index(name = "idx_grades_discipline", columnList = "discipline_id"),
+                @Index(name = "idx_grades_discipline_period", columnList = "discipline_id, period")
         }
 )
 public class Grades {
@@ -36,6 +37,11 @@ public class Grades {
     @Column(name = "type", length = 30, nullable = false)
     private GradeType type;
 
+    // Period of the discipline's grade distribution (GradeDistributions.period); null only for RECOVERY,
+    // which belongs to the extra recovery period
+    @Column(name = "period")
+    private Integer period;
+
     @Column(name = "description", length = 100)
     private String description;
 
@@ -52,6 +58,7 @@ public class Grades {
         this.discipline = builder.discipline;
         this.grade = builder.grade;
         this.type = builder.type;
+        this.period = builder.period;
         this.description = builder.description;
     }
 
@@ -99,6 +106,14 @@ public class Grades {
         this.type = type;
     }
 
+    public Integer getPeriod() {
+        return period;
+    }
+
+    public void setPeriod(Integer period) {
+        this.period = period;
+    }
+
     public String getDescription() {
         return description;
     }
@@ -122,6 +137,7 @@ public class Grades {
         private Disciplines discipline;
         private BigDecimal grade;
         private GradeType type;
+        private Integer period;
         private String description;
 
         private Builder() {
@@ -149,6 +165,11 @@ public class Grades {
 
         public Builder type(GradeType type) {
             this.type = type;
+            return this;
+        }
+
+        public Builder period(Integer period) {
+            this.period = period;
             return this;
         }
 

@@ -1,11 +1,16 @@
 package dev.thaina.myclassbook_api.entities;
 
+import dev.thaina.myclassbook_api.entities.enums.DisciplineDuration;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 @Entity
@@ -38,17 +43,14 @@ public class Disciplines {
     @Column(name = "academic_term", length = 6)
     private String academicTerm;
 
-    // Maximum final grade a student can reach in this discipline
-    @Column(name = "final_grade", precision = 4, scale = 2)
-    private BigDecimal finalGrade;
+    // Decides which grade distributions the discipline can have (see DisciplineDuration)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "duration", length = 20, nullable = false)
+    private DisciplineDuration duration;
 
-    // Exam weight: an EXAM score (0 to 10) is worth score × examGrade / 10 in the final grade
-    @Column(name = "exam_grade", precision = 4, scale = 2)
-    private BigDecimal examGrade;
-
-    // Maximum points from academic works (GradeType ASSIGNMENT / PROJECT / PARTICIPATION)
-    @Column(name = "academic_works_grade", precision = 4, scale = 2)
-    private BigDecimal academicWorksGrade;
+    // Maximum grade of the extra recovery period, taken when the average of the periods is below 7
+    @Column(name = "recovery_grade", precision = 4, scale = 2, nullable = false)
+    private BigDecimal recoveryGrade;
 
     @Column(name = "created")
     @CreationTimestamp
@@ -66,6 +68,15 @@ public class Disciplines {
     @OneToMany(mappedBy = "discipline")
     private Set<Grades> grades = new HashSet<>();
 
+    /*
+     * Grade distribution of each period (see GradeDistributions). Removed rows are deleted explicitly
+     * (no orphanRemoval): grades reference them, and deleting the discipline removes them in the
+     * database (ON DELETE CASCADE) together with the grades.
+     */
+    @OneToMany(mappedBy = "discipline", cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @OrderBy("period ASC")
+    private List<GradeDistributions> gradeDistributions = new ArrayList<>();
+
     public Disciplines() {
     }
 
@@ -75,10 +86,10 @@ public class Disciplines {
         this.course = builder.course;
         this.codClasse = builder.codClasse;
         this.academicTerm = builder.academicTerm;
-        this.finalGrade = builder.finalGrade;
-        this.examGrade = builder.examGrade;
-        this.academicWorksGrade = builder.academicWorksGrade;
+        this.duration = builder.duration;
+        this.recoveryGrade = builder.recoveryGrade;
         this.students = builder.students;
+        builder.gradeDistributions.forEach(this::addGradeDistribution);
     }
 
     public static Builder builder() {
@@ -125,28 +136,20 @@ public class Disciplines {
         this.academicTerm = academicTerm;
     }
 
-    public BigDecimal getFinalGrade() {
-        return finalGrade;
+    public DisciplineDuration getDuration() {
+        return duration;
     }
 
-    public void setFinalGrade(BigDecimal finalGrade) {
-        this.finalGrade = finalGrade;
+    public void setDuration(DisciplineDuration duration) {
+        this.duration = duration;
     }
 
-    public BigDecimal getExamGrade() {
-        return examGrade;
+    public BigDecimal getRecoveryGrade() {
+        return recoveryGrade;
     }
 
-    public void setExamGrade(BigDecimal examGrade) {
-        this.examGrade = examGrade;
-    }
-
-    public BigDecimal getAcademicWorksGrade() {
-        return academicWorksGrade;
-    }
-
-    public void setAcademicWorksGrade(BigDecimal academicWorksGrade) {
-        this.academicWorksGrade = academicWorksGrade;
+    public void setRecoveryGrade(BigDecimal recoveryGrade) {
+        this.recoveryGrade = recoveryGrade;
     }
 
     public LocalDateTime getCreated() {
@@ -173,6 +176,22 @@ public class Disciplines {
         this.grades = grades;
     }
 
+    public List<GradeDistributions> getGradeDistributions() {
+        return gradeDistributions;
+    }
+
+    public void addGradeDistribution(GradeDistributions distribution) {
+        distribution.setDiscipline(this);
+        gradeDistributions.add(distribution);
+    }
+
+    // Distribution of the given period, if the discipline has it
+    public Optional<GradeDistributions> distributionFor(Integer period) {
+        return gradeDistributions.stream()
+                .filter(d -> Objects.equals(d.getPeriod(), period))
+                .findFirst();
+    }
+
     public static class Builder {
 
         private Long id;
@@ -180,9 +199,9 @@ public class Disciplines {
         private Courses course;
         private String codClasse;
         private String academicTerm;
-        private BigDecimal finalGrade;
-        private BigDecimal examGrade;
-        private BigDecimal academicWorksGrade;
+        private DisciplineDuration duration;
+        private BigDecimal recoveryGrade;
+        private List<GradeDistributions> gradeDistributions = new ArrayList<>();
         private Set<Students> students = new HashSet<>();
 
         private Builder() {
@@ -213,18 +232,18 @@ public class Disciplines {
             return this;
         }
 
-        public Builder finalGrade(BigDecimal finalGrade) {
-            this.finalGrade = finalGrade;
+        public Builder duration(DisciplineDuration duration) {
+            this.duration = duration;
             return this;
         }
 
-        public Builder examGrade(BigDecimal examGrade) {
-            this.examGrade = examGrade;
+        public Builder recoveryGrade(BigDecimal recoveryGrade) {
+            this.recoveryGrade = recoveryGrade;
             return this;
         }
 
-        public Builder academicWorksGrade(BigDecimal academicWorksGrade) {
-            this.academicWorksGrade = academicWorksGrade;
+        public Builder gradeDistributions(List<GradeDistributions> gradeDistributions) {
+            this.gradeDistributions = gradeDistributions;
             return this;
         }
 

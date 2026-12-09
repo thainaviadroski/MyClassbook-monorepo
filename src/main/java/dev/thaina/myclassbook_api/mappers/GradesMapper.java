@@ -18,6 +18,7 @@ public class GradesMapper {
                 .discipline(discipline)
                 .grade(request.grade())
                 .type(request.type())
+                .period(request.period())
                 .description(request.description())
                 .build();
     }
@@ -29,6 +30,7 @@ public class GradesMapper {
                 entity.getStudent().getName(),
                 entity.getDiscipline().getId(),
                 entity.getDiscipline().getDiscipline(),
+                entity.getPeriod(),
                 entity.getGrade(),
                 GradeWeights.round(GradeWeights.weightedGrade(entity)),
                 entity.getType(),
@@ -43,6 +45,9 @@ public class GradesMapper {
         }
         if (request.type() != null) {
             entity.setType(request.type());
+        }
+        if (request.period() != null) {
+            entity.setPeriod(request.period());
         }
         if (request.description() != null) {
             entity.setDescription(request.description());
