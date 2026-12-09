@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 
 import { CourseService } from '../../services';
-import { CourseWithDisciplines } from '../../shared/models';
+import { CourseWithDisciplines, Discipline } from '../../shared/models';
 import { CoursesStore } from './courses.store';
 import { Courses } from './courses';
 
@@ -17,8 +17,11 @@ describe('Courses list', () => {
     const course = id === 12 ? 'Álgebra' : `Curso ${String(id).padStart(2, '0')}`;
     const university = id <= 5 ? 'Universidade São Paulo' : 'Universidade Federal';
     const created = '2026-01-01T09:00:00Z';
-    const disciplines = id % 2 === 0
-      ? [{ id, discipline: 'Cálculo', courseId: id, course, codClass: 'CAL', academicTerm: '2026/1', created }]
+    const disciplines: Discipline[] = id % 2 === 0
+      ? [{
+          id, discipline: 'Cálculo', courseId: id, course, codClass: 'CAL', academicTerm: '2026/1', created,
+          duration: 'SEMESTER', recoveryGrade: 10, gradeDistributions: [],
+        }]
       : [];
     return { id, course, university, createBy: 'Maria', created, disciplines };
   });

@@ -1,5 +1,4 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   ElementRef,
@@ -14,15 +13,23 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Observable, Subscription, forkJoin, map, switchMap } from 'rxjs';
+import { Observable, Subscription, forkJoin, map, switchMap, tap } from 'rxjs';
 
 import { DragZoneFile } from '../../../components/drag-zone-file/drag-zone-file';
 import { Skeleton } from '../../../components/skeleton/skeleton';
 import { DisciplineService, GradeService, StudentService } from '../../../services';
-import { Discipline, Grade, GradeType, Student } from '../../../shared/models';
+import { apiErrorMessage } from '../../../services/api-error-message';
+import {
+  DISCIPLINE_DURATION_LABELS,
+  Discipline,
+  GRADE_PERIOD_LABELS,
+  Grade,
+  Student,
+  StudentFinalGrade,
+} from '../../../shared/models';
 import { notBlank } from '../../../shared/validators/not-blank.validator';
 
-/** Highest value a grade cap may reach when the discipline doesn't define it. */
+/** Raw exam scores use a scale of 0 to 10. */
 const GRADE_SCALE = 10;
 /** Tolerance for floating-point sums such as 0.1 + 0.2. */
 const EPSILON = 1e-9;
@@ -30,8 +37,8 @@ const EPSILON = 1e-9;
 export const EXAM_COLUMN = 'Prova';
 /** Key of the exam column. It can't clash with a work column, whose keys come from descriptions. */
 const EXAM_KEY = '\u0000exam';
-/** Type sent for grades of the academic work columns. */
-const WORK_TYPE: GradeType = 'ASSIGNMENT';
+const RECOVERY_KEY = '\u0000recovery';
+const RECOVERY_COLUMN: GradebookColumn = { key: RECOVERY_KEY, label: 'Recuperação', kind: 'recovery' };
 
 /**
  * A grade belongs to the exam column when its type is EXAM. Grades created before
@@ -47,7 +54,7 @@ export interface GradebookColumn {
   /** Normalized description: trimmed and lower-cased. */
   key: string;
   label: string;
-  kind: 'exam' | 'work';
+  kind: 'exam' | 'work' | 'recovery';
 }
 
 export interface GradebookRow {
@@ -57,7 +64,6 @@ export interface GradebookRow {
   ra: string;
   /** Grades per column key. Normally one; older data may hold more. */
   cells: Map<string, Grade[]>;
-  examTotal: number;
   worksTotal: number;
   total: number;
 }
@@ -81,30 +87,9 @@ function sum(grades: readonly Grade[] | undefined): number {
   return (grades ?? []).reduce((total, grade) => total + grade.grade, 0);
 }
 
-/**
- * The API's explanation of a failed request: its field errors ("campo: motivo")
- * or its message, unless that is the generic "Validation failed".
- */
-function apiErrorMessage(error: unknown): string | null {
-  if (!(error instanceof HttpErrorResponse) || typeof error.error !== 'object' || !error.error) return null;
-  const body = error.error as { message?: unknown; fields?: unknown };
-  if (body.fields && typeof body.fields === 'object') {
-    const fields = Object.entries(body.fields).map(([field, reason]) => `${field}: ${reason}`);
-    if (fields.length) return fields.join('; ') + '.';
-  }
-  return typeof body.message === 'string' && body.message && body.message !== 'Validation failed'
-    ? body.message
-    : null;
-}
-
 /** Rounds to the 2 decimals the API keeps. */
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-/** A positive cap from the discipline, or the grade scale when it isn't set. */
-function cap(value: number | null | undefined): number {
-  return value != null && value > 0 ? value : GRADE_SCALE;
 }
 
 @Component({
@@ -125,6 +110,10 @@ export class DisciplineDetail {
   });
   private requests = new Subscription();
   private gradebookRequest?: Subscription;
+  private finalGradesRequest?: Subscription;
+  private gradebookRefreshPending = false;
+  private finalGradesRefreshPending = false;
+  private readonly pendingEnrollments = new Map<string, Student>();
 
   private readonly dropZone = viewChild(DragZoneFile);
   private readonly cellInput = viewChild<ElementRef<HTMLInputElement>>('cellInput');
@@ -143,9 +132,18 @@ export class DisciplineDetail {
   protected readonly grades = signal<Grade[]>([]);
   protected readonly loadingGradebook = signal(false);
   protected readonly gradebookFailed = signal(false);
+  protected readonly durationLabels = DISCIPLINE_DURATION_LABELS;
+  protected readonly periodLabels = GRADE_PERIOD_LABELS;
+  protected readonly periods = computed(() =>
+    [...(this.discipline()?.gradeDistributions ?? [])].sort((a, b) => a.period - b.period),
+  );
+  protected readonly selectedPeriod = signal<number | null>(null);
+  protected readonly finalGrades = signal<ReadonlyMap<number, StudentFinalGrade>>(new Map());
+  protected readonly loadingFinalGrades = signal(false);
+  protected readonly finalGradesFailed = signal(false);
 
   /** Work columns created here that have no grade yet (they only live on this page). */
-  protected readonly newColumns = signal<string[]>([]);
+  protected readonly newColumns = signal<ReadonlyMap<number, string[]>>(new Map());
 
   /** The cell being edited, its text, and the cells whose save is in flight. */
   protected readonly editing = signal<CellRef | null>(null);
@@ -156,7 +154,7 @@ export class DisciplineDetail {
   protected readonly action = signal<'column' | 'students' | null>(null);
   protected readonly studentMode = signal<'csv' | 'manual'>('csv');
   protected readonly saving = signal(false);
-  protected readonly actionFailed = signal(false);
+  protected readonly actionError = signal<string | null>(null);
   protected readonly selectedCsv = signal<File | null>(null);
   protected readonly importedStudents = signal<Student[] | null>(null);
   protected readonly addedStudents = signal<Student[]>([]);
@@ -175,19 +173,12 @@ export class DisciplineDetail {
     initialValue: '',
   });
 
-  /** Points the exam is worth. */
-  protected readonly examMax = computed(() => cap(this.discipline()?.examGrade));
-  /**
-   * The exam is typed as the score the student got (0 to 10) and counts towards
-   * the final grade as score × examGrade / 10. The API stores that weighted value
-   * (it checks the EXAM grades against examGrade), so the score is converted on
-   * save and converted back for display.
-   */
-  protected readonly examWeight = computed(() => this.examMax() / GRADE_SCALE);
-  /** Points all academic works together are worth. */
-  protected readonly worksMax = computed(() => cap(this.discipline()?.academicWorksGrade));
-  /** Points a student can accumulate in this discipline. */
-  protected readonly maxTotal = computed(() => cap(this.discipline()?.finalGrade));
+  protected readonly distribution = computed(() =>
+    this.periods().find((period) => period.period === this.selectedPeriod()),
+  );
+  protected readonly examMax = computed(() => this.distribution()?.examGrade ?? 0);
+  protected readonly worksMax = computed(() => this.distribution()?.academicWorksGrade ?? 0);
+  protected readonly maxTotal = computed(() => this.distribution()?.finalGrade ?? 0);
 
   protected readonly gradebook = computed<Gradebook>(() => {
     const rows = new Map<number, GradebookRow>();
@@ -196,7 +187,6 @@ export class DisciplineDetail {
       studentName,
       ra,
       cells: new Map(),
-      examTotal: 0,
       worksTotal: 0,
       total: 0,
     });
@@ -207,8 +197,11 @@ export class DisciplineDetail {
     const ordered = [...this.grades()].sort(
       (a, b) => (a.created ?? '').localeCompare(b.created ?? '') || a.id - b.id,
     );
-    const columns: GradebookColumn[] = [{ key: EXAM_KEY, label: EXAM_COLUMN, kind: 'exam' }];
-    const columnKeys = new Set([EXAM_KEY]);
+    const period = this.selectedPeriod();
+    const columns: GradebookColumn[] = period == null
+      ? [RECOVERY_COLUMN]
+      : [{ key: EXAM_KEY, label: EXAM_COLUMN, kind: 'exam' }];
+    const columnKeys = new Set(columns.map((column) => column.key));
     const addColumn = (label: string) => {
       const key = this.columnKey(label);
       if (columnKeys.has(key)) return;
@@ -217,22 +210,26 @@ export class DisciplineDetail {
     };
 
     for (const grade of ordered) {
-      const exam = isExam(grade);
-      const key = exam ? EXAM_KEY : this.columnKey(grade.description);
-      if (!exam) addColumn(grade.description ?? '');
       let row = rows.get(grade.studentId);
       if (!row) {
         row = newRow(grade.studentId, grade.studentName, '');
         rows.set(grade.studentId, row);
       }
+      const recovery = grade.type === 'RECOVERY';
+      if (recovery ? period !== null : period === null || grade.period !== period) continue;
+
+      const exam = isExam(grade);
+      const key = recovery ? RECOVERY_KEY : exam ? EXAM_KEY : this.columnKey(grade.description);
+      if (!exam && !recovery) addColumn(grade.description ?? '');
       const cell = row.cells.get(key) ?? [];
       cell.push(grade);
       row.cells.set(key, cell);
-      if (exam) row.examTotal += grade.grade;
-      else row.worksTotal += grade.grade;
-      row.total += grade.grade;
+      if (!exam && !recovery) row.worksTotal += grade.grade;
+      if (!recovery) row.total += exam ? this.examContribution(grade.grade) : grade.grade;
     }
-    for (const label of this.newColumns()) addColumn(label);
+    if (period != null) {
+      for (const label of this.newColumns().get(period) ?? []) addColumn(label);
+    }
 
     return {
       columns,
@@ -276,23 +273,16 @@ export class DisciplineDetail {
     const typed = Number(text);
     if (!Number.isFinite(typed) || typed < 0) return 'Informe um número maior ou igual a zero.';
 
-    const exam = cell.column.kind === 'exam';
-    if (exam && typed > GRADE_SCALE + EPSILON) {
-      return `A nota da prova vai de 0 a ${this.format(GRADE_SCALE)}.`;
+    const { row, column } = cell;
+    const maximum = this.cellMax(row, column);
+    if (typed > maximum + EPSILON) {
+      switch (column.kind) {
+        case 'exam': return `A nota da prova vai de 0 a ${this.format(GRADE_SCALE)}.`;
+        case 'recovery': return `A nota da recuperação vai de 0 a ${this.format(maximum)}.`;
+        case 'work': return `A soma dos trabalhos não pode passar de ${this.format(this.worksMax())}. Disponível: ${this.format(maximum)}.`;
+      }
     }
-
-    const value = this.toStored(cell.column, typed);
-    const { byCategory, byTotal } = this.limits(cell.row, cell.column);
-    if (value > byCategory + EPSILON) {
-      return exam
-        ? `Com o peso da prova, a nota máxima permitida é ${this.format(byCategory / this.examWeight())}.`
-        : `A soma dos trabalhos não pode passar de ${this.format(this.worksMax())}. Disponível: ${this.format(byCategory)}.`;
-    }
-    if (value > byTotal + EPSILON) {
-      return exam
-        ? `A soma das notas ultrapassa a nota final da disciplina. Nota máxima da prova: ${this.format(byTotal / this.examWeight())}.`
-        : `A soma das notas ultrapassa a nota final da disciplina. Disponível: ${this.format(byTotal)}.`;
-    }
+    if (Math.abs(typed - round2(typed)) > EPSILON) return 'Informe uma nota com até duas casas decimais.';
     return null;
   });
 
@@ -304,7 +294,7 @@ export class DisciplineDetail {
     const cell = this.editingCell();
     const text = this.normalizedDraft();
     if (cell?.column.kind !== 'exam' || text === '' || this.draftIssue()) return null;
-    return { stored: this.toStored(cell.column, Number(text)) };
+    return { weighted: this.roundUp(this.examContribution(Number(text))) };
   });
 
   constructor() {
@@ -315,7 +305,13 @@ export class DisciplineDetail {
       this.discipline.set(null);
       this.grades.set([]);
       this.students.set([]);
-      this.newColumns.set([]);
+      this.newColumns.set(new Map());
+      this.selectedPeriod.set(null);
+      this.finalGrades.set(new Map());
+      this.loadingFinalGrades.set(false);
+      this.finalGradesFailed.set(false);
+      this.gradebookRefreshPending = false;
+      this.finalGradesRefreshPending = false;
       this.savingCells.set(new Set());
       this.saving.set(false);
       this.cancelEdit();
@@ -348,6 +344,7 @@ export class DisciplineDetail {
     this.requests.add(this.disciplineService.findById(id).subscribe({
       next: (discipline) => {
         this.discipline.set(discipline);
+        this.selectedPeriod.set(this.periods()[0]?.period ?? null);
         this.loading.set(false);
         this.loadGradebook(discipline.id);
       },
@@ -360,7 +357,13 @@ export class DisciplineDetail {
 
   /** Loads the students and this discipline's grades together. */
   protected loadGradebook(disciplineId: number): void {
+    if (this.savingCells().size > 0) {
+      this.gradebookRefreshPending = true;
+      return;
+    }
+    this.gradebookRefreshPending = false;
     this.gradebookRequest?.unsubscribe();
+    this.loadFinalGrades(disciplineId);
     this.cancelEdit();
     this.loadingGradebook.set(true);
     this.gradebookFailed.set(false);
@@ -386,6 +389,32 @@ export class DisciplineDetail {
     this.requests.add(this.gradebookRequest);
   }
 
+  protected loadFinalGrades(disciplineId: number): void {
+    this.finalGradesRefreshPending = false;
+    this.finalGradesRequest?.unsubscribe();
+    this.loadingFinalGrades.set(true);
+    this.finalGradesFailed.set(false);
+    this.finalGradesRequest = this.disciplineService.findFinalGrades(disciplineId).subscribe({
+      next: (grades) => {
+        this.finalGrades.set(new Map(grades.map((grade) => [grade.studentId, grade])));
+        this.loadingFinalGrades.set(false);
+      },
+      error: () => {
+        this.finalGradesFailed.set(true);
+        this.loadingFinalGrades.set(false);
+      },
+    });
+    this.requests.add(this.finalGradesRequest);
+  }
+
+  protected selectPeriod(period: number | null): void {
+    if (period === this.selectedPeriod()) return;
+    this.cancelEdit();
+    this.cellError.set(null);
+    if (this.action() === 'column') this.closeAction();
+    this.selectedPeriod.set(period);
+  }
+
   // ---------------------------------------------------------------- cells
 
   protected cellGrades(row: GradebookRow, column: GradebookColumn): Grade[] {
@@ -406,28 +435,38 @@ export class DisciplineDetail {
    * for the same student is in flight, since its limits depend on that result.
    */
   protected canEdit(row: GradebookRow, column: GradebookColumn): boolean {
-    if (this.cellGrades(row, column).length > 1) return false;
+    const grades = this.cellGrades(row, column);
+    if (grades.length > 1) return false;
+    if (column.kind === 'recovery' && grades.length === 0 && (
+      this.loadingFinalGrades() || this.finalGradesFailed() || !this.finalGrades().get(row.studentId)?.recoveryRequired
+    )) return false;
     const prefix = `${row.studentId}|`;
     return ![...this.savingCells()].some((id) => id.startsWith(prefix));
   }
 
   /** Highest value the cell accepts, in the same scale it is typed in, for the input's hint. */
   protected cellMax(row: GradebookRow, column: GradebookColumn): number {
-    const { byCategory, byTotal } = this.limits(row, column);
-    const stored = Math.max(0, Math.min(byCategory, byTotal));
-    return column.kind === 'exam' ? Math.min(GRADE_SCALE, stored / this.examWeight()) : stored;
+    if (column.kind === 'exam') return GRADE_SCALE;
+    if (column.kind === 'recovery') return this.discipline()?.recoveryGrade ?? 0;
+    const otherWorks = row.worksTotal - sum(row.cells.get(column.key));
+    return Math.max(0, this.worksMax() - otherWorks);
   }
 
-  /** The value shown and typed in a cell: the exam score (0 to 10) or the work's points. */
-  protected shownGrade(grade: Grade, column: GradebookColumn): number {
-    return column.kind === 'exam' ? grade.grade / this.examWeight() : grade.grade;
+  protected periodTotal(row: GradebookRow): number {
+    if (!this.loadingFinalGrades() && !this.finalGradesFailed() && !this.finalGradesRefreshPending) {
+      const result = this.finalGrades().get(row.studentId)?.periods.find(
+        (period) => period.period === this.selectedPeriod(),
+      );
+      if (result) return result.finalGrade;
+    }
+    return this.roundUp(Math.min(row.total, this.maxTotal()));
   }
 
   protected startEdit(row: GradebookRow, column: GradebookColumn): void {
     if (!this.canEdit(row, column) || this.loadingGradebook()) return;
     this.cellError.set(null);
     const current = this.cellGrades(row, column)[0];
-    this.draft.set(current ? String(round2(this.shownGrade(current, column))) : '');
+    this.draft.set(current ? String(current.grade) : '');
     this.editing.set({ studentId: row.studentId, columnKey: column.key });
   }
 
@@ -461,6 +500,7 @@ export class DisciplineDetail {
     if (!cell || disciplineId == null || this.draftIssue()) return;
 
     const { row, column } = cell;
+    const period = this.selectedPeriod();
     const text = this.normalizedDraft();
     const existing = this.cellGrades(row, column)[0];
 
@@ -468,15 +508,12 @@ export class DisciplineDetail {
     if (text === '') {
       if (existing) request$ = this.gradeService.delete(existing.id).pipe(map(() => null));
     } else {
-      const value = this.toStored(column, Number(text));
+      const value = round2(Number(text));
       if (!existing) {
-        request$ = this.gradeService.create({
-          disciplineId,
-          studentId: row.studentId,
-          grade: value,
-          type: column.kind === 'exam' ? 'EXAM' : WORK_TYPE,
-          description: column.label,
-        });
+        const fields = { disciplineId, studentId: row.studentId, grade: value, description: column.label };
+        request$ = this.gradeService.create(period == null
+          ? { ...fields, type: 'RECOVERY' }
+          : { ...fields, period, type: column.kind === 'exam' ? 'EXAM' : 'ASSIGNMENT' });
       } else if (Math.abs(existing.grade - value) > EPSILON) {
         request$ = this.gradeService.update(existing.id, { grade: value });
       }
@@ -494,8 +531,13 @@ export class DisciplineDetail {
           return saved ? [...others, saved] : others;
         });
         // The new column is now backed by a grade.
-        if (saved) this.newColumns.update((names) => names.filter((name) => this.columnKey(name) !== column.key));
-        this.clearSaving(id);
+        if (saved && column.kind === 'work' && period != null) {
+          this.newColumns.update((columns) => new Map(columns).set(
+            period, (columns.get(period) ?? []).filter((name) => this.columnKey(name) !== column.key),
+          ));
+        }
+        this.finalGradesRefreshPending = true;
+        this.clearSaving(id, disciplineId);
       },
       error: (error: unknown) => {
         const reason = apiErrorMessage(error);
@@ -503,7 +545,7 @@ export class DisciplineDetail {
           `Não foi possível salvar a nota de ${row.studentName} em "${column.label}".` +
             (reason ? ` ${reason}` : ' Tente novamente.'),
         );
-        this.clearSaving(id);
+        this.clearSaving(id, disciplineId);
       },
     }));
   }
@@ -523,12 +565,12 @@ export class DisciplineDetail {
   protected setStudentMode(mode: 'csv' | 'manual'): void {
     if (this.saving() || this.studentMode() === mode) return;
     this.studentMode.set(mode);
-    this.actionFailed.set(false);
+    this.actionError.set(null);
   }
 
   protected closeAction(): void {
     this.action.set(null);
-    this.actionFailed.set(false);
+    this.actionError.set(null);
     this.columnForm.reset();
     this.studentForm.reset();
     this.selectedCsv.set(null);
@@ -538,9 +580,10 @@ export class DisciplineDetail {
 
   /** Adds an academic work column and starts filling it from the first student. */
   protected addColumn(): void {
-    if (this.columnForm.invalid || this.columnIssue()) return;
+    const period = this.selectedPeriod();
+    if (period == null || this.columnForm.invalid || this.columnIssue()) return;
     const name = this.columnForm.getRawValue().name.trim();
-    this.newColumns.update((names) => [...names, name]);
+    this.newColumns.update((columns) => new Map(columns).set(period, [...(columns.get(period) ?? []), name]));
     this.closeAction();
 
     const first = this.gradebook().rows[0];
@@ -549,7 +592,7 @@ export class DisciplineDetail {
 
   protected selectCsv(files: File[]): void {
     this.selectedCsv.set(files[0] ?? null);
-    this.actionFailed.set(false);
+    this.actionError.set(null);
     this.importedStudents.set(null);
   }
 
@@ -558,7 +601,7 @@ export class DisciplineDetail {
     if (!file || this.saving()) return;
 
     this.saving.set(true);
-    this.actionFailed.set(false);
+    this.actionError.set(null);
     this.requests.add(this.studentService.importCsv(disciplineId, file).subscribe({
       next: (students) => {
         this.saving.set(false);
@@ -569,28 +612,33 @@ export class DisciplineDetail {
       },
       error: () => {
         this.saving.set(false);
-        this.actionFailed.set(true);
+        this.actionError.set('Não foi possível importar o arquivo CSV. Tente novamente.');
       },
     }));
   }
 
   protected importAnother(): void {
     this.importedStudents.set(null);
-    this.actionFailed.set(false);
+    this.actionError.set(null);
   }
 
   protected addStudent(disciplineId: number): void {
     if (this.studentForm.invalid || this.saving()) return;
     const { name, ra } = this.studentForm.getRawValue();
+    const registration = ra.trim();
+    const pending = this.pendingEnrollments.get(registration);
 
     this.saving.set(true);
-    this.actionFailed.set(false);
-    // POST /students doesn't enroll the student, so enroll right after creating it.
-    const created$ = this.studentService
-      .create({ name: name.trim(), ra: ra.trim() })
-      .pipe(switchMap((student) => this.disciplineService.enrollStudent(disciplineId, student.id)));
-    this.requests.add(created$.subscribe({
+    this.actionError.set(null);
+    const enrollment$ = pending
+      ? this.disciplineService.enrollStudent(disciplineId, pending.id)
+      : this.studentService.create({ name: name.trim(), ra: registration }).pipe(
+          tap((student) => this.pendingEnrollments.set(registration, student)),
+          switchMap((student) => this.disciplineService.enrollStudent(disciplineId, student.id)),
+        );
+    this.requests.add(enrollment$.subscribe({
       next: (student) => {
+        this.pendingEnrollments.delete(registration);
         this.saving.set(false);
         this.addedStudents.update((list) => [student, ...list]);
         this.studentForm.reset();
@@ -598,26 +646,21 @@ export class DisciplineDetail {
       },
       error: () => {
         this.saving.set(false);
-        this.actionFailed.set(true);
+        this.actionError.set(this.pendingEnrollments.has(registration)
+          ? 'O estudante foi cadastrado, mas a matrícula falhou. Tente novamente para concluir a matrícula.'
+          : 'Não foi possível cadastrar o estudante. Verifique se o RA já existe.');
       },
     }));
   }
 
   // ---------------------------------------------------------------- helpers
 
-  /**
-   * Room left for a cell, ignoring its own current value: by its category
-   * (exam or works) and by the discipline's final grade.
-   */
-  private limits(row: GradebookRow, column: GradebookColumn): { byCategory: number; byTotal: number } {
-    const current = sum(row.cells.get(column.key));
-    const [used, max] = column.kind === 'exam'
-      ? [row.examTotal, this.examMax()]
-      : [row.worksTotal, this.worksMax()];
-    return {
-      byCategory: max - (used - current),
-      byTotal: this.maxTotal() - (row.total - current),
-    };
+  private examContribution(score: number): number {
+    return score * this.examMax() / GRADE_SCALE;
+  }
+
+  private roundUp(value: number): number {
+    return Math.ceil(value * 10 - EPSILON) / 10;
   }
 
   private rowBelow(row: GradebookRow): GradebookRow | null {
@@ -633,17 +676,15 @@ export class DisciplineDetail {
     }
   }
 
-  private clearSaving(id: string): void {
+  private clearSaving(id: string, disciplineId: number): void {
     this.savingCells.update((cells) => {
       const next = new Set(cells);
       next.delete(id);
       return next;
     });
-  }
-
-  /** The value sent to the API for a typed value: the exam score is weighted, works are kept. */
-  private toStored(column: GradebookColumn, typed: number): number {
-    return round2(column.kind === 'exam' ? typed * this.examWeight() : typed);
+    if (this.savingCells().size !== 0) return;
+    if (this.gradebookRefreshPending) this.loadGradebook(disciplineId);
+    else if (this.finalGradesRefreshPending) this.loadFinalGrades(disciplineId);
   }
 
   /** Accepts a decimal comma, as typed in pt-BR. */

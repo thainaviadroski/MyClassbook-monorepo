@@ -11,6 +11,7 @@ describe('DisciplineDetail', () => {
   let http: HttpTestingController;
   let page: HTMLElement;
 
+  const caps = { finalGrade: 10, examGrade: 4, academicWorksGrade: 6 };
   const discipline = {
     id: 7,
     discipline: 'Cálculo',
@@ -18,15 +19,19 @@ describe('DisciplineDetail', () => {
     courseId: 3,
     codClass: 'T1',
     academicTerm: '2026/2',
-    finalGrade: 0,
+    duration: 'SEMESTER',
+    recoveryGrade: 10,
+    gradeDistributions: [
+      { id: 1, period: 1, periodType: 'BIMONTHLY', ...caps },
+      { id: 2, period: 2, periodType: 'BIMONTHLY', finalGrade: 10, examGrade: 6, academicWorksGrade: 4 },
+    ],
   };
-  /** Exam worth 4, works worth 6, final grade 10. */
-  const caps = { finalGrade: 10, examGrade: 4, academicWorksGrade: 6 };
   const ana = { id: 11, name: 'Ana', ra: '001' };
   const bruno = { id: 12, name: 'Bruno', ra: '002' };
   const carla = { id: 13, name: 'Carla', ra: '003' };
   const studentsUrl = '/api/disciplines/7/students';
   const gradesUrl = '/api/grades?disciplineId=7';
+  const finalGradesUrl = '/api/disciplines/7/final-grades';
 
   function grade(
     id: number,
@@ -35,6 +40,8 @@ describe('DisciplineDetail', () => {
     studentId = 11,
     studentName = 'Ana',
     type: string | null = description.trim().toLowerCase() === 'prova' ? 'EXAM' : 'ASSIGNMENT',
+    period: number | null = 1,
+    weightedGrade = type === 'EXAM' || type === null ? Math.ceil(value * 4 - 1e-9) / 10 : value,
   ) {
     return {
       id,
@@ -43,6 +50,8 @@ describe('DisciplineDetail', () => {
       disciplineId: 7,
       grade: value,
       type,
+      period,
+      weightedGrade,
       description,
       created: `2026-11-0${(id % 9) + 1}T10:00:00Z`,
     };
@@ -103,15 +112,19 @@ describe('DisciplineDetail', () => {
     press('Enter');
   }
 
-  function flushGradebook(students: unknown[] = [ana], grades: unknown[] = []): void {
+  function flushGradebook(students: unknown[] = [ana], grades: unknown[] = [], finalGrades: unknown[] = []): void {
     http.expectOne(studentsUrl).flush(students);
     http.expectOne(gradesUrl).flush(grades);
+    http.expectOne(finalGradesUrl).flush(finalGrades);
     fixture.detectChanges();
   }
 
-  function load(students: unknown[] = [ana], grades: unknown[] = [], limits: object = caps): void {
-    http.expectOne('/api/disciplines/7').flush({ ...discipline, ...limits });
-    flushGradebook(students, grades);
+  function load(students: unknown[] = [ana], grades: unknown[] = [], limits: object = caps, finalGrades: unknown[] = []): void {
+    http.expectOne('/api/disciplines/7').flush({
+      ...discipline,
+      gradeDistributions: [{ ...discipline.gradeDistributions[0], ...limits }, discipline.gradeDistributions[1]],
+    });
+    flushGradebook(students, grades, finalGrades);
   }
 
   function headers(): (string | undefined)[] {
@@ -131,18 +144,21 @@ describe('DisciplineDetail', () => {
     fixture.detectChanges();
     expect(page.querySelector('h1')?.textContent).toBe('Cálculo');
     expect(page.querySelector('header a')?.getAttribute('href')).toBe('/courses/3');
-    expect(page.querySelector('dl')?.textContent).toContain('0.00');
+    expect(page.querySelector('dl')?.textContent).toContain('Semestral');
     const previousStudents = http.expectOne(studentsUrl);
     const previousGrades = http.expectOne(gradesUrl);
+    const previousFinalGrades = http.expectOne(finalGradesUrl);
 
     fixture.componentRef.setInput('id', '8');
     fixture.detectChanges();
     expect(previousStudents.cancelled).toBeTrue();
     expect(previousGrades.cancelled).toBeTrue();
+    expect(previousFinalGrades.cancelled).toBeTrue();
     expect(page.querySelector('h1')).toBeNull();
     http.expectOne('/api/disciplines/8').flush({ ...discipline, id: 8, discipline: 'Álgebra' });
     http.expectOne('/api/disciplines/8/students').flush([]);
     http.expectOne('/api/grades?disciplineId=8').flush([]);
+    http.expectOne('/api/disciplines/8/final-grades').flush([]);
     fixture.detectChanges();
     expect(page.querySelector('h1')?.textContent).toBe('Álgebra');
     expect(page.textContent).toContain('Nenhum estudante cadastrado');
@@ -150,32 +166,32 @@ describe('DisciplineDetail', () => {
 
   it('shows the exam column first, then one column per academic work, with subtotals', () => {
     load([carla, bruno, ana], [
-      grade(1, 3, 'Prova'),
+      grade(1, 7.5, 'Prova'),
       grade(2, 2.5, 'Seminário'),
-      grade(3, 4, 'prova ', 12, 'Bruno'),
+      grade(3, 10, 'prova ', 12, 'Bruno'),
     ]);
 
-    // The exam cell shows the score (stored value / 0.4); totals use the stored value.
+    // The exam cell shows the raw score and the API's weighted contribution.
     expect(headers()).toEqual(['Estudante', 'Prova', 'Seminário', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '7.50 Valor: 3.00', '2.50', '2.50', '5.5'],
-      ['Bruno RA 002', '10.00 Valor: 4.00', '—', '0.00', '4.0'],
+      ['Ana RA 001', '7.50 Valor: 3.0', '2.50', '2.50', '5.5'],
+      ['Bruno RA 002', '10.00 Valor: 4.0', '—', '0.00', '4.0'],
       ['Carla RA 003', '—', '—', '0.00', '0.0'],
     ]);
   });
 
   it('places grades by their type, falling back to the "Prova" description for untyped grades', () => {
     load([ana, bruno, carla], [
-      grade(1, 3, 'Prova final', 11, 'Ana', 'EXAM'),
+      grade(1, 7.5, 'Prova final', 11, 'Ana', 'EXAM'),
       grade(2, 1, 'Prova', 12, 'Bruno', 'ASSIGNMENT'),
-      grade(3, 2, 'Prova', 13, 'Carla', null),
+      grade(3, 5, 'Prova', 13, 'Carla', null),
     ]);
 
     expect(headers()).toEqual(['Estudante', 'Prova', 'Prova', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '7.50 Valor: 3.00', '—', '0.00', '3.0'],
+      ['Ana RA 001', '7.50 Valor: 3.0', '—', '0.00', '3.0'],
       ['Bruno RA 002', '—', '1.00', '1.00', '1.0'],
-      ['Carla RA 003', '5.00 Valor: 2.00', '—', '0.00', '2.0'],
+      ['Carla RA 003', '5.00 Valor: 2.0', '—', '0.00', '2.0'],
     ]);
   });
 
@@ -191,6 +207,7 @@ describe('DisciplineDetail', () => {
   it('offers a retry when students or grades fail to load', () => {
     http.expectOne('/api/disciplines/7').flush(discipline);
     const failedGrades = http.expectOne(gradesUrl);
+    http.expectOne(finalGradesUrl).flush([]);
     http.expectOne(studentsUrl).flush(null, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
     expect(failedGrades.cancelled).toBeTrue();
@@ -206,14 +223,15 @@ describe('DisciplineDetail', () => {
     fillCell('Ana', 'Prova', '0');
 
     const create = http.expectOne({ method: 'POST', url: '/api/grades' });
-    expect(create.request.body).toEqual({ disciplineId: 7, studentId: 11, grade: 0, type: 'EXAM', description: 'Prova' });
+    expect(create.request.body).toEqual({ disciplineId: 7, studentId: 11, period: 1, grade: 0, type: 'EXAM', description: 'Prova' });
     expect(cellInput()?.getAttribute('aria-label')).toBe('Nota de Bruno em Prova');
 
     create.flush(grade(20, 0, 'Prova'));
+    http.expectOne(finalGradesUrl).flush([]);
     fixture.detectChanges();
     press('Escape');
     expect(cellInput()).toBeNull();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '0.00 Valor: 0.00', '0.00', '0.0']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '0.00 Valor: 0.0', '0.00', '0.0']);
   });
 
   it('accepts a decimal comma', () => {
@@ -221,22 +239,24 @@ describe('DisciplineDetail', () => {
     fillCell('Ana', 'Prova', '3,5');
     const create = http.expectOne({ method: 'POST', url: '/api/grades' });
     expect(create.request.body.grade).toBe(3.5);
-    create.flush(grade(20, 3.5, 'Prova'));
+    create.flush(grade(20, 3.5, 'Prova', 11, 'Ana', 'EXAM', 1, 3.5));
+    http.expectOne(finalGradesUrl).flush([]);
   });
 
-  it('weights the exam score by the exam value of the discipline (score / 10 × examGrade)', () => {
-    load([ana], [grade(1, 2, 'Seminário')], { ...caps, examGrade: 6 });
+  it('sends the raw exam score and previews the rounded-up contribution', () => {
+    load([ana], [grade(1, 2, 'Seminário')], { ...caps, examGrade: 6, academicWorksGrade: 4 });
     clickButton('Editar nota de Ana em Prova');
-    type('td input', '8');
+    type('td input', '8.01');
     // Preview of the calculated value while typing.
-    expect(cellInput()!.parentElement!.textContent).toContain('Valor: 4.80');
+    expect(cellInput()!.parentElement!.textContent).toContain('Valor: 4.9');
     press('Enter');
 
     const create = http.expectOne({ method: 'POST', url: '/api/grades' });
-    expect(create.request.body).toEqual({ disciplineId: 7, studentId: 11, grade: 4.8, type: 'EXAM', description: 'Prova' });
-    create.flush(grade(20, 4.8, 'Prova'));
+    expect(create.request.body).toEqual({ disciplineId: 7, studentId: 11, period: 1, grade: 8.01, type: 'EXAM', description: 'Prova' });
+    create.flush(grade(20, 8.01, 'Prova', 11, 'Ana', 'EXAM', 1, 4.9));
+    http.expectOne(finalGradesUrl).flush([]);
     fixture.detectChanges();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '8.00 Valor: 4.80', '2.00', '2.00', '6.8']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '8.01 Valor: 4.9', '2.00', '2.00', '6.9']);
   });
 
   it('takes exam scores from 0 to 10', () => {
@@ -248,20 +268,26 @@ describe('DisciplineDetail', () => {
     type('td input', '10');
     press('Enter');
     const create = http.expectOne({ method: 'POST', url: '/api/grades' });
-    expect(create.request.body.grade).toBe(4);
-    create.flush(grade(20, 4, 'Prova'));
+    expect(create.request.body.grade).toBe(10);
+    create.flush(grade(20, 10, 'Prova'));
+    http.expectOne(finalGradesUrl).flush([]);
   });
 
-  it('limits the exam score so the weighted total stays within the final grade', () => {
-    load([ana], [grade(1, 4, 'Seminário')], { ...caps, finalGrade: 5 });
+  it('shows only the selected period and creates grades in that period', () => {
+    load([ana], [grade(1, 4, 'Seminário'), grade(2, 1, 'Projeto', 11, 'Ana', 'PROJECT', 2)]);
+    expect(headers()).toContain('Seminário');
+    clickButton('2º Bimestre');
+    expect(headers()).not.toContain('Seminário');
+    expect(headers()).toContain('Projeto');
     fillCell('Ana', 'Prova', '5');
-    expect(page.querySelector('td [role="alert"]')?.textContent).toContain('Nota máxima da prova: 2.50');
-
-    type('td input', '2.5');
-    press('Enter');
     const create = http.expectOne({ method: 'POST', url: '/api/grades' });
-    expect(create.request.body.grade).toBe(1);
-    create.flush(grade(20, 1, 'Prova'));
+    expect(create.request.body).toEqual({ disciplineId: 7, studentId: 11, period: 2, grade: 5, type: 'EXAM', description: 'Prova' });
+    create.flush(grade(20, 5, 'Prova', 11, 'Ana', 'EXAM', 2, 3));
+    http.expectOne(finalGradesUrl).flush([]);
+    fixture.detectChanges();
+    expect(rowTexts()[0][1]).toBe('5.00 Valor: 3.0');
+    clickButton('1º Bimestre');
+    expect(rowTexts()[0][1]).toBe('—');
   });
 
   it('creates a work column and caps the sum of the works', () => {
@@ -283,11 +309,13 @@ describe('DisciplineDetail', () => {
     expect(create.request.body).toEqual({
       disciplineId: 7,
       studentId: 11,
+      period: 1,
       grade: 1,
       type: 'ASSIGNMENT',
       description: 'Relatório',
     });
     create.flush(grade(2, 1, 'Relatório'));
+    http.expectOne(finalGradesUrl).flush([]);
     fixture.detectChanges();
     expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '5.00', '1.00', '6.00', '6.0']);
   });
@@ -305,40 +333,72 @@ describe('DisciplineDetail', () => {
     expect(findButton('Criar coluna')!.disabled).toBeTrue();
   });
 
-  it('keeps the total within the discipline final grade', () => {
-    load([ana], [grade(1, 4, 'Prova'), grade(2, 0, 'Seminário')], { ...caps, finalGrade: 5 });
-    fillCell('Ana', 'Seminário', '2');
-    expect(page.querySelector('td [role="alert"]')?.textContent).toContain('ultrapassa a nota final');
+  it('shows backend final grades and posts recovery without a regular period', () => {
+    const anaResult = { studentId: 11, periods: [{ period: 1, finalGrade: 6 }], average: 6, recoveryRequired: true, recoveryGrade: null, finalGrade: 6 };
+    const brunoResult = { studentId: 12, periods: [{ period: 1, finalGrade: 8 }], average: 8, recoveryRequired: false, recoveryGrade: null, finalGrade: 8 };
+    load([ana, bruno], [], caps, [anaResult, brunoResult]);
+    expect(rowTexts()[0].at(-1)).toBe('6.0');
+    clickButton('Recuperação e nota final');
+    expect(headers()).toEqual(['Estudante', 'Recuperação', 'Média dos períodos', 'Nota final']);
+    expect(findButton('Editar nota de Bruno em Recuperação')!.disabled).toBeTrue();
+    expect(rowTexts()[1]).toEqual(['Bruno RA 002', 'Dispensado', '8.0', '8.0']);
+
+    fillCell('Ana', 'Recuperação', '9');
+    const create = http.expectOne({ method: 'POST', url: '/api/grades' });
+    expect(create.request.body).toEqual({ disciplineId: 7, studentId: 11, grade: 9, type: 'RECOVERY', description: 'Recuperação' });
+    create.flush(grade(20, 9, 'Recuperação', 11, 'Ana', 'RECOVERY', null));
+    http.expectOne(finalGradesUrl).flush([{ ...anaResult, recoveryGrade: 9, finalGrade: 7.5 }, brunoResult]);
+    fixture.detectChanges();
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '9.00', '6.0', '7.5']);
+  });
+
+  it('preserves a zero exam weight and lets the user clear an existing exam grade', () => {
+    load([ana], [grade(1, 3, 'Prova', 11, 'Ana', 'EXAM', 1, 0)], { ...caps, examGrade: 0 });
+    expect(rowTexts()[0][1]).toBe('3.00 Valor: 0.0');
+    fillCell('Ana', 'Prova', '');
+    http.expectOne({ method: 'DELETE', url: '/api/grades/1' }).flush(null);
+    http.expectOne(finalGradesUrl).flush([]);
+    fixture.detectChanges();
+    expect(rowTexts()[0][1]).toBe('—');
+  });
+
+  it('enforces a zero work limit for the selected period', () => {
+    load([ana], [grade(1, 0, 'Seminário')], { ...caps, academicWorksGrade: 0 });
+    fillCell('Ana', 'Seminário', '1');
+    expect(page.querySelector('td [role="alert"]')?.textContent).toContain('Disponível: 0.00');
+    http.expectNone('/api/grades/1');
   });
 
   it('updates a filled cell and deletes it when cleared', () => {
-    load([ana], [grade(1, 3, 'Prova')]);
+    load([ana], [grade(1, 7.5, 'Prova')]);
 
     clickButton('Editar nota de Ana em Prova');
     expect(cellInput()!.value).toBe('7.5');
     type('td input', '8');
     press('Enter');
     const update = http.expectOne({ method: 'PATCH', url: '/api/grades/1' });
-    expect(update.request.body).toEqual({ grade: 3.2 });
-    update.flush(grade(1, 3.2, 'Prova'));
+    expect(update.request.body).toEqual({ grade: 8 });
+    update.flush(grade(1, 8, 'Prova'));
+    http.expectOne(finalGradesUrl).flush([]);
     fixture.detectChanges();
-    expect(rowTexts()[0][1]).toBe('8.00 Valor: 3.20');
+    expect(rowTexts()[0][1]).toBe('8.00 Valor: 3.2');
 
     fillCell('Ana', 'Prova', '');
     http.expectOne({ method: 'DELETE', url: '/api/grades/1' }).flush(null);
+    http.expectOne(finalGradesUrl).flush([]);
     fixture.detectChanges();
     expect(rowTexts()[0][1]).toBe('—');
   });
 
   it('cancels with Escape and skips unchanged values', () => {
-    load([ana], [grade(1, 3, 'Prova')]);
+    load([ana], [grade(1, 7.5, 'Prova')]);
     clickButton('Editar nota de Ana em Prova');
     type('td input', '1');
     press('Escape');
     expect(cellInput()).toBeNull();
 
     fillCell('Ana', 'Prova', '7,5');
-    expect(rowTexts()[0][1]).toBe('7.50 Valor: 3.00');
+    expect(rowTexts()[0][1]).toBe('7.50 Valor: 3.0');
   });
 
   it('reports a failed save', () => {
@@ -422,7 +482,7 @@ describe('DisciplineDetail', () => {
     expect(rowTexts()).toEqual([['Ana RA 001', '—', '0.00', '0.0']]);
   });
 
-  it('reports a failed enrollment after creating the student', () => {
+  it('retries a failed enrollment using the student already created', () => {
     load();
     clickButton('Adicionar estudantes');
     clickButton('Cadastro manual');
@@ -434,7 +494,32 @@ describe('DisciplineDetail', () => {
     http.expectOne({ method: 'POST', url: '/api/disciplines/7/students/12' })
       .flush(null, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
-    expect(page.querySelector('#discipline-action [role="alert"]')?.textContent).toContain('Não foi possível cadastrar');
+    expect(page.querySelector('#discipline-action [role="alert"]')?.textContent).toContain('a matrícula falhou');
+
+    clickButton('Cadastrar estudante');
+    http.expectNone({ method: 'POST', url: '/api/students' });
+    http.expectOne({ method: 'POST', url: '/api/disciplines/7/students/12' }).flush(bruno);
+    flushGradebook([ana, bruno]);
+    expect(rowTexts().at(-1)?.[0]).toBe('Bruno RA 002');
+  });
+
+  it('waits for pending grade writes before refreshing after an enrollment', () => {
+    load([ana], [grade(1, 3, 'Prova')]);
+    fillCell('Ana', 'Prova', '');
+    const deletion = http.expectOne({ method: 'DELETE', url: '/api/grades/1' });
+
+    clickButton('Adicionar estudantes');
+    clickButton('Cadastro manual');
+    type('input[formControlName="name"]', 'Bruno');
+    type('input[formControlName="ra"]', '002');
+    clickButton('Cadastrar estudante');
+    http.expectOne({ method: 'POST', url: '/api/students' }).flush(bruno);
+    http.expectOne({ method: 'POST', url: '/api/disciplines/7/students/12' }).flush(bruno);
+    http.expectNone(gradesUrl);
+
+    deletion.flush(null);
+    flushGradebook([ana, bruno]);
+    expect(rowTexts().slice(-2).map((row) => row[1])).toEqual(['—', '—']);
   });
 
   it('reports a failed manual registration', () => {

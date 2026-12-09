@@ -69,7 +69,7 @@
         <th scope="col" class="px-4 py-3">Disciplina</th>
         <th scope="col" class="px-4 py-3">Código da turma</th>
         <th scope="col" class="px-4 py-3">Semestre letivo</th>
-        <th scope="col" class="px-4 py-3 text-right">Nota final</th>
+        <th scope="col" class="px-4 py-3">Duração</th>
         <th scope="col" class="px-4 py-3">Data de criação</th>
         <th scope="col" class="px-4 py-3"><span class="sr-only">Ações</span></th>
       </tr>
@@ -101,8 +101,8 @@
         </th>
         <td class="px-4 py-3 font-mono text-xs">{{ discipline.codClass }}</td>
         <td class="px-4 py-3 whitespace-nowrap tabular-nums">{{ discipline.academicTerm || '—' }}</td>
-        <td class="px-4 py-3 text-right tabular-nums">
-          {{ discipline.finalGrade != null ? (discipline.finalGrade | number: '1.2-2') : '—' }}
+        <td class="px-4 py-3 whitespace-nowrap">
+          {{ durationLabels[discipline.duration] }}
         </td>
         <td class="px-4 py-3 whitespace-nowrap">{{ discipline.created | date: 'short' }}</td>
         <td class="px-4 py-3 text-right whitespace-nowrap">

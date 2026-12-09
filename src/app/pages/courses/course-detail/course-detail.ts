@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import {
   Component,
   ElementRef,
@@ -13,7 +13,7 @@ import { Subscription, forkJoin, map } from 'rxjs';
 
 import { Skeleton } from '../../../components/skeleton/skeleton';
 import { CourseService, DisciplineService } from '../../../services';
-import { Course, Discipline } from '../../../shared/models';
+import { Course, DISCIPLINE_DURATION_LABELS, Discipline } from '../../../shared/models';
 
 /**
  * `/courses/:id`: course details and the list of its disciplines.
@@ -23,7 +23,7 @@ import { Course, Discipline } from '../../../shared/models';
  */
 @Component({
   selector: 'app-course-detail',
-  imports: [RouterLink, RouterOutlet, DatePipe, DecimalPipe, Skeleton],
+  imports: [RouterLink, RouterOutlet, DatePipe, Skeleton],
   templateUrl: './course-detail.html',
 })
 export class CourseDetail {
@@ -39,6 +39,7 @@ export class CourseDetail {
   protected readonly error = signal<string | null>(null);
 
   protected readonly skeletonRows = ['w-48', 'w-36', 'w-56'];
+  protected readonly durationLabels = DISCIPLINE_DURATION_LABELS;
 
   private loadSub?: Subscription;
 
@@ -133,16 +134,9 @@ export class CourseDetail {
     this.cancelDelete();
   }
 
-  /** The API has no `?courseId=` filter, so filter the full list on the client. */
   private findDisciplines(courseId: number) {
     return this.disciplineService
-      .findAll()
-      .pipe(
-        map((all) =>
-          all
-            .filter((d) => d.courseId === courseId)
-            .sort((a, b) => a.discipline.localeCompare(b.discipline)),
-        ),
-      );
+      .findAll({ courseId })
+      .pipe(map((disciplines) => [...disciplines].sort((a, b) => a.discipline.localeCompare(b.discipline))));
   }
 }

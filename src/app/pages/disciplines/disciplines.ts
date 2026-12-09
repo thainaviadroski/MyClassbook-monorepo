@@ -1,14 +1,14 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 
 import { DisciplineService } from '../../services';
-import { Discipline } from '../../shared/models';
+import { DISCIPLINE_DURATION_LABELS, Discipline } from '../../shared/models';
 
 @Component({
   selector: 'app-disciplines',
-  imports: [DatePipe, DecimalPipe, RouterLink],
+  imports: [DatePipe, RouterLink],
   templateUrl: './disciplines.html',
   styleUrl: './disciplines.css',
 })
@@ -19,6 +19,7 @@ export class Disciplines {
   protected readonly disciplines = signal<Discipline[]>([]);
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
+  protected readonly durationLabels = DISCIPLINE_DURATION_LABELS;
 
   constructor() {
     this.load();

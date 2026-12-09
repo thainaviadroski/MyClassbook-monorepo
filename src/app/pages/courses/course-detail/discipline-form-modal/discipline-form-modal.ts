@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
   NonNullableFormBuilder,
@@ -21,16 +22,23 @@ import { Observable } from 'rxjs';
 
 import { Skeleton } from '../../../../components/skeleton/skeleton';
 import { CourseService, DisciplineService } from '../../../../services';
+import { apiErrorMessage } from '../../../../services/api-error-message';
 import {
   Course,
+  DISCIPLINE_DURATION_LABELS,
   Discipline,
   DisciplineCreateRequest,
+  DisciplineDuration,
   DisciplineUpdateRequest,
+  GRADE_PERIOD_LABELS,
+  GradeDistributionRequest,
+  GradePeriodType,
 } from '../../../../shared/models';
 import { notBlank } from '../../../../shared/validators/not-blank.validator';
 import { CourseDetail } from '../course-detail';
 
-type GradeKey = 'finalGrade' | 'examGrade' | 'academicWorksGrade';
+const PERIOD_COUNTS = { SEMESTER: 2, TRIMESTER: 3, BIMONTHLY: 4 } as const;
+const DEFAULT_LIMITS = { finalGrade: 10, examGrade: 6, academicWorksGrade: 4 };
 
 /** Year and term 1 or 2, e.g. "2026/2" (API pattern `^\d{4}/[12]$`; spaces are trimmed). */
 const ACADEMIC_TERM_PATTERN = /^\s*\d{4}\/[12]\s*$/;
@@ -59,7 +67,7 @@ function toGrade(value: number | null): number {
  * refresh its list after a save.
  *
  * Fields follow the API (DisciplinesCreateRequest): `discipline` (≤255), `codClass` (≤10),
- * `courseId`, `academicTerm` and the three grades (0–10), all required on create.
+ * `courseId`, `academicTerm`, duration, recovery limit and grade limits per period.
  * On edit, only the changed fields are sent (PATCH).
  */
 @Component({
@@ -86,7 +94,10 @@ export class DisciplineFormModal {
   protected readonly movingCourse = signal(false);
 
   /** The discipline as loaded, to send only the changed fields on PATCH. */
-  private original: Discipline | null = null;
+  protected readonly original = signal<Discipline | null>(null);
+  protected readonly durationLabels = DISCIPLINE_DURATION_LABELS;
+  protected readonly periodLabels = GRADE_PERIOD_LABELS;
+  protected readonly annualPeriodTypes = ['SEMESTER', 'TRIMESTER', 'BIMONTHLY'] as const;
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
@@ -95,20 +106,24 @@ export class DisciplineFormModal {
     codClass: ['', [notBlank, Validators.maxLength(10)]],
     courseId: [0, [Validators.required, Validators.min(1)]],
     academicTerm: ['', [notBlank, Validators.pattern(ACADEMIC_TERM_PATTERN)]],
-    finalGrade: this.fb.control<number | null>(null, GRADE_VALIDATORS),
-    examGrade: this.fb.control<number | null>(null, GRADE_VALIDATORS),
-    academicWorksGrade: this.fb.control<number | null>(null, GRADE_VALIDATORS),
+    duration: this.fb.control<DisciplineDuration>('SEMESTER'),
+    recoveryGrade: this.fb.control<number | null>(10, GRADE_VALIDATORS),
+    periodType: this.fb.control<GradePeriodType>('BIMONTHLY'),
+    periods: this.fb.array([this.periodForm(), this.periodForm()]),
   });
 
   /** Grade fields, in the order they appear in the form. */
   protected readonly gradeFields = [
-    { name: 'examGrade', label: 'Nota da prova' },
-    { name: 'academicWorksGrade', label: 'Nota dos trabalhos' },
-    { name: 'finalGrade', label: 'Nota final' },
+    { name: 'examGrade', label: 'Peso da prova' },
+    { name: 'academicWorksGrade', label: 'Máximo dos trabalhos' },
+    { name: 'finalGrade', label: 'Máximo do período' },
   ] as const;
 
   constructor() {
     afterNextRender(() => this.dialog().nativeElement.showModal());
+
+    this.form.controls.duration.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.resizePeriods());
+    this.form.controls.periodType.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.resizePeriods());
 
     // Options for the course select.
     this.courseService.findAll().subscribe({
@@ -121,34 +136,33 @@ export class DisciplineFormModal {
     effect((onCleanup) => {
       const id = this.disciplineId();
       this.error.set(null);
-      this.original = null;
+      this.original.set(null);
       this.movingCourse.set(false);
+      this.loading.set(id !== undefined);
       // New disciplines start in the course of the current page.
       this.form.reset({
         discipline: '',
         codClass: '',
         courseId: Number(this.page.id()),
         academicTerm: '',
-        finalGrade: null,
-        examGrade: null,
-        academicWorksGrade: null,
-      });
+      }, { emitEvent: false });
+      this.resetPeriods([]);
 
       if (id === undefined) return;
 
-      this.loading.set(true);
       const sub = this.disciplineService.findById(Number(id)).subscribe({
         next: (discipline) => {
-          this.original = discipline;
+          this.original.set(discipline);
           this.form.reset({
             discipline: discipline.discipline,
             codClass: discipline.codClass,
             courseId: discipline.courseId,
             academicTerm: discipline.academicTerm ?? '',
-            finalGrade: discipline.finalGrade ?? null,
-            examGrade: discipline.examGrade ?? null,
-            academicWorksGrade: discipline.academicWorksGrade ?? null,
-          });
+            duration: discipline.duration,
+            recoveryGrade: discipline.recoveryGrade,
+            periodType: discipline.gradeDistributions[0]?.periodType ?? 'BIMONTHLY',
+          }, { emitEvent: false });
+          this.resetPeriods(discipline.gradeDistributions);
           this.loading.set(false);
         },
         error: () => {
@@ -171,39 +185,52 @@ export class DisciplineFormModal {
     const codClass = value.codClass.trim();
     const courseId = Number(value.courseId);
     const academicTerm = value.academicTerm.trim();
-    const grades: Record<GradeKey, number> = {
-      finalGrade: toGrade(value.finalGrade),
-      examGrade: toGrade(value.examGrade),
-      academicWorksGrade: toGrade(value.academicWorksGrade),
-    };
+    const { duration, periodType } = value;
+    const recoveryGrade = toGrade(value.recoveryGrade);
+    const gradeDistributions: GradeDistributionRequest[] = value.periods.map((limits, index) => ({
+      periodType,
+      period: index + 1,
+      finalGrade: toGrade(limits.finalGrade),
+      examGrade: toGrade(limits.examGrade),
+      academicWorksGrade: toGrade(limits.academicWorksGrade),
+    }));
 
     let request$: Observable<Discipline>;
-    if (this.original === null) {
+    if (!this.isEdit()) {
       const request: DisciplineCreateRequest = {
         discipline,
         courseId,
         codClass,
         academicTerm,
-        ...grades,
+        duration,
+        recoveryGrade,
+        gradeDistributions,
       };
       request$ = this.disciplineService.create(request);
     } else {
+      const original = this.original();
+      if (!original || original.id !== Number(this.disciplineId())) return;
+
       // PATCH: only what changed. The API rejects empty strings on update.
-      const original = this.original;
       const changes: DisciplineUpdateRequest = {};
       if (discipline !== original.discipline) changes.discipline = discipline;
       if (codClass !== original.codClass) changes.codClass = codClass;
       if (courseId !== original.courseId) changes.courseId = courseId;
       if (academicTerm !== original.academicTerm) changes.academicTerm = academicTerm;
-      for (const [key, grade] of Object.entries(grades) as [GradeKey, number][]) {
-        if (grade !== original[key]) changes[key] = grade;
-      }
+      if (duration !== original.duration) changes.duration = duration;
+      if (recoveryGrade !== original.recoveryGrade) changes.recoveryGrade = recoveryGrade;
+      const previous = original.gradeDistributions;
+      if (gradeDistributions.length !== previous.length || gradeDistributions.some((period) => {
+        const before = previous.find((item) => item.period === period.period);
+        return !before || before.periodType !== period.periodType || before.finalGrade !== period.finalGrade ||
+          before.examGrade !== period.examGrade || before.academicWorksGrade !== period.academicWorksGrade;
+      })) changes.gradeDistributions = gradeDistributions;
 
       if (Object.keys(changes).length === 0) {
         this.close();
         return;
       }
-      request$ = this.disciplineService.update(this.original.id, changes);
+      request$ = this.disciplineService.update(original.id, changes);
     }
 
     this.saving.set(true);
@@ -214,9 +241,9 @@ export class DisciplineFormModal {
         this.page.reloadDisciplines();
         this.close();
       },
-      error: () => {
+      error: (error: unknown) => {
         this.saving.set(false);
-        this.error.set('Não foi possível salvar a disciplina. Tente novamente.');
+        this.error.set(`Não foi possível salvar a disciplina. ${apiErrorMessage(error) ?? 'Tente novamente.'}`);
       },
     });
   }
@@ -243,8 +270,41 @@ export class DisciplineFormModal {
   }
 
   protected onCourseChange(): void {
+    const original = this.original();
     this.movingCourse.set(
-      this.original !== null && Number(this.form.controls.courseId.value) !== this.original.courseId,
+      original !== null && Number(this.form.controls.courseId.value) !== original.courseId,
     );
+  }
+
+  private periodForm(limits = DEFAULT_LIMITS) {
+    return this.fb.group({
+      finalGrade: this.fb.control<number | null>(limits.finalGrade, GRADE_VALIDATORS),
+      examGrade: this.fb.control<number | null>(limits.examGrade, GRADE_VALIDATORS),
+      academicWorksGrade: this.fb.control<number | null>(limits.academicWorksGrade, GRADE_VALIDATORS),
+    }, {
+      validators: (control: AbstractControl): ValidationErrors | null => {
+        const { finalGrade, examGrade, academicWorksGrade } = control.value;
+        if (finalGrade == null || examGrade == null || academicWorksGrade == null) return null;
+        return toGrade(examGrade + academicWorksGrade) > finalGrade ? { exceedsPeriodLimit: true } : null;
+      },
+    });
+  }
+
+  private resetPeriods(distributions: GradeDistributionRequest[]): void {
+    const periods = this.form.controls.periods;
+    periods.clear();
+    for (const distribution of [...distributions].sort((a, b) => a.period - b.period)) {
+      periods.push(this.periodForm(distribution));
+    }
+    this.resizePeriods();
+  }
+
+  private resizePeriods(): void {
+    const { duration, periodType, periods } = this.form.controls;
+    const semester = duration.value === 'SEMESTER';
+    if (semester) periodType.setValue('BIMONTHLY', { emitEvent: false });
+    const count = semester ? 2 : PERIOD_COUNTS[periodType.value];
+    while (periods.length > count) periods.removeAt(periods.length - 1);
+    while (periods.length < count) periods.push(this.periodForm());
   }
 }

@@ -8,6 +8,7 @@ import {
   DisciplineFilters,
   DisciplineUpdateRequest,
   Student,
+  StudentFinalGrade,
 } from '../shared/models';
 import { API_BASE_URL } from './api.config';
 
@@ -43,6 +44,10 @@ export class DisciplineService {
   /** Students enrolled in the discipline: the only ones the API accepts grades for. */
   findStudents(id: number): Observable<Student[]> {
     return this.http.get<Student[]>(`${this.url}/${id}/students`);
+  }
+
+  findFinalGrades(id: number): Observable<StudentFinalGrade[]> {
+    return this.http.get<StudentFinalGrade[]>(`${this.url}/${id}/final-grades`);
   }
 
   /** Enrolls an existing student in the discipline. */

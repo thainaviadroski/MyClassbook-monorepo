@@ -8,7 +8,11 @@ export interface Grade {
   studentName: string;
   disciplineId: number;
   discipline: string;
+  /** Null for recovery. */
+  period: number | null;
+  /** Raw score for exams, points for other types. */
   grade: number;
+  weightedGrade: number;
   /** Missing on grades created before the API had types. */
   type?: GradeType | null;
   description?: string;
@@ -17,18 +21,22 @@ export interface Grade {
 }
 
 /** GradesCreateRequest */
-export interface GradeCreateRequest {
+interface GradeRequestFields {
   studentId: number;
   disciplineId: number;
   /** 0 to 10 */
   grade: number;
-  type: GradeType;
   /** max 100 */
   description?: string;
 }
 
+export type GradeCreateRequest = GradeRequestFields & (
+  | { type: Exclude<GradeType, 'RECOVERY'>; period: number }
+  | { type: 'RECOVERY'; period?: null }
+);
+
 /** GradesUpdateRequest (PATCH, all fields optional; description must not be empty) */
-export type GradeUpdateRequest = Partial<GradeCreateRequest>;
+export type GradeUpdateRequest = Partial<GradeRequestFields & { type: GradeType; period: number | null }>;
 
 /** Query params for GET /api/v1/grades */
 export interface GradeFilter {

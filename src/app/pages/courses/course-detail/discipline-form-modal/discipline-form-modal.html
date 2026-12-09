@@ -42,7 +42,7 @@
           </div>
         }
       </div>
-    } @else {
+    } @else if (!isEdit() || original()) {
       <div class="flex flex-col gap-1.5">
         <label for="discipline-name" class="text-sm font-medium">Disciplina</label>
         <input
@@ -122,18 +122,48 @@
         }
       </div>
 
-      <fieldset class="flex flex-col gap-2">
+      <div class="grid gap-3 sm:grid-cols-3">
+        <label class="flex flex-col gap-1.5 text-sm font-medium">
+          Duração
+          <select formControlName="duration" class="rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
+            <option value="SEMESTER">{{ durationLabels.SEMESTER }}</option>
+            <option value="ANNUAL">{{ durationLabels.ANNUAL }}</option>
+          </select>
+        </label>
+        @if (form.controls.duration.value === 'ANNUAL') {
+          <label class="flex flex-col gap-1.5 text-sm font-medium">
+            Divisão do ano
+            <select formControlName="periodType" class="rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
+              @for (type of annualPeriodTypes; track type) {
+                <option [value]="type">{{ periodLabels[type] }}</option>
+              }
+            </select>
+          </label>
+        }
+        <label class="flex flex-col gap-1.5 text-sm font-medium">
+          Máximo da recuperação
+          <input formControlName="recoveryGrade" type="number" min="0" max="10" step="0.01" inputmode="decimal"
+            class="rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+          @if (showError('recoveryGrade')) {
+            <span class="text-xs text-red-600 dark:text-red-400">Informe um valor de 0 a 10, com até duas casas decimais.</span>
+          }
+        </label>
+      </div>
+
+      <fieldset formArrayName="periods" class="flex flex-col gap-3">
         <legend class="mb-1.5 text-sm font-medium">
-          Notas <span class="font-normal text-slate-500 dark:text-slate-400">(de 0 a 10)</span>
+          Distribuição das notas <span class="font-normal text-slate-500 dark:text-slate-400">(de 0 a 10)</span>
         </legend>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        @for (period of form.controls.periods.controls; track period; let index = $index) {
+        <fieldset [formGroupName]="index" class="grid grid-cols-1 gap-3 rounded-md border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-800">
+          <legend class="px-1 text-sm font-medium">{{ index + 1 }}º {{ periodLabels[form.controls.periodType.value] }}</legend>
           @for (field of gradeFields; track field.name) {
             <div class="flex flex-col gap-1.5">
-              <label [for]="'discipline-' + field.name" class="text-xs text-slate-600 dark:text-slate-300">
+              <label [for]="'discipline-' + index + '-' + field.name" class="text-xs text-slate-600 dark:text-slate-300">
                 {{ field.label }}
               </label>
               <input
-                [id]="'discipline-' + field.name"
+                [id]="'discipline-' + index + '-' + field.name"
                 [formControlName]="field.name"
                 type="number"
                 min="0"
@@ -143,12 +173,16 @@
                 placeholder="—"
                 class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950"
               />
-              @if (showError(field.name)) {
+              @if (period.controls[field.name].invalid && period.controls[field.name].touched) {
                 <span class="text-xs text-red-600 dark:text-red-400">Informe uma nota de 0 a 10, com até duas casas decimais.</span>
               }
             </div>
           }
-        </div>
+          @if (period.hasError('exceedsPeriodLimit') && (period.dirty || period.touched)) {
+            <p class="text-xs text-red-600 sm:col-span-3 dark:text-red-400">O peso da prova somado ao máximo dos trabalhos deve caber no máximo do período.</p>
+          }
+        </fieldset>
+        }
       </fieldset>
     }
 
@@ -162,7 +196,7 @@
       </button>
       <button
         type="submit"
-        [disabled]="saving() || loading()"
+        [disabled]="saving() || loading() || (isEdit() && !original())"
         class="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {{ saving() ? 'Salvando…' : 'Salvar' }}

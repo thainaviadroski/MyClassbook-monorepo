@@ -12,6 +12,8 @@ ng serve
 
 Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
 
+Run the API on `http://localhost:8080` for local development. `ng serve` proxies `/api/v1` to that server. In production, configure the host to forward `/api/v1` to the backend, or override `API_BASE_URL` in `app.config.ts` for a separately hosted API.
+
 ## Code scaffolding
 
 Angular CLI includes powerful code scaffolding tools. To generate a new component, run:

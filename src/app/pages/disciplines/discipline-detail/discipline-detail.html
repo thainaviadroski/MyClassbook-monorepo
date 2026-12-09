@@ -35,16 +35,12 @@
       <dd class="font-medium">{{ (discipline.created | date: 'short') ?? '—' }}</dd>
     </div>
     <div>
-      <dt class="text-slate-500 dark:text-slate-400">Nota da prova</dt>
-      <dd class="font-medium tabular-nums">{{ (discipline.examGrade | number: '1.2-2') ?? '—' }}</dd>
+      <dt class="text-slate-500 dark:text-slate-400">Duração</dt>
+      <dd class="font-medium">{{ durationLabels[discipline.duration] }}</dd>
     </div>
     <div>
-      <dt class="text-slate-500 dark:text-slate-400">Nota dos trabalhos</dt>
-      <dd class="font-medium tabular-nums">{{ (discipline.academicWorksGrade | number: '1.2-2') ?? '—' }}</dd>
-    </div>
-    <div>
-      <dt class="text-slate-500 dark:text-slate-400">Nota final</dt>
-      <dd class="font-medium tabular-nums">{{ (discipline.finalGrade | number: '1.2-2') ?? '—' }}</dd>
+      <dt class="text-slate-500 dark:text-slate-400">Máximo da recuperação</dt>
+      <dd class="font-medium tabular-nums">{{ discipline.recoveryGrade | number: '1.2-2' }}</dd>
     </div>
   </dl>
 
@@ -53,10 +49,7 @@
       <div>
         <h2 id="gradebook-title" class="text-lg font-semibold">Notas dos estudantes</h2>
         <p class="text-sm text-slate-500 dark:text-slate-400">
-          Clique em uma célula para lançar ou editar a nota. A prova vale até
-          <span class="font-medium tabular-nums">{{ examMax() | number: '1.2-2' }}</span>, os trabalhos somam até
-          <span class="font-medium tabular-nums">{{ worksMax() | number: '1.2-2' }}</span> e o total vai até
-          <span class="font-medium tabular-nums">{{ maxTotal() | number: '1.2-2' }}</span>.
+          Clique em uma célula para lançar ou editar a nota.
         </p>
       </div>
       @if (!noStudents()) {
@@ -69,6 +62,7 @@
           (click)="action() === 'students' ? closeAction() : openStudents()"
           class="rounded-md px-4 py-2 text-sm font-medium ring-1 ring-slate-300 ring-inset hover:bg-slate-100 disabled:opacity-60 dark:ring-slate-700 dark:hover:bg-white/10"
         >Adicionar estudantes</button>
+        @if (distribution()) {
         <button
           type="button"
           aria-controls="discipline-action"
@@ -77,9 +71,25 @@
           (click)="action() === 'column' ? closeAction() : openColumn()"
           class="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700 disabled:opacity-60"
         >Nova coluna de trabalho</button>
+        }
       </div>
       }
     </div>
+
+    @if (!noStudents()) {
+      <div role="group" aria-label="Período das notas" class="mb-4 flex flex-wrap gap-2">
+        @for (period of periods(); track period.period) {
+          <button type="button" [attr.aria-pressed]="selectedPeriod() === period.period" (click)="selectPeriod(period.period)"
+            class="rounded-md px-3 py-2 text-sm ring-1 ring-slate-300 ring-inset aria-pressed:bg-brand-100 dark:ring-slate-700 dark:aria-pressed:bg-brand-950">
+            {{ period.period }}º {{ periodLabels[period.periodType] }}
+          </button>
+        }
+        <button type="button" [attr.aria-pressed]="selectedPeriod() === null" (click)="selectPeriod(null)"
+          class="rounded-md px-3 py-2 text-sm ring-1 ring-slate-300 ring-inset aria-pressed:bg-brand-100 dark:ring-slate-700 dark:aria-pressed:bg-brand-950">
+          Recuperação e nota final
+        </button>
+      </div>
+    }
 
     <div id="discipline-action">
       @if (action(); as action) {
@@ -162,10 +172,9 @@
             </div>
 
             <div id="students-panel" role="tabpanel" [attr.aria-labelledby]="studentMode() === 'csv' ? 'students-tab-csv' : 'students-tab-manual'">
-              @if (actionFailed()) {
+              @if (actionError(); as error) {
                 <p role="alert" class="mb-3 text-red-700 dark:text-red-300">
-                  {{ studentMode() === 'csv' ? 'Não foi possível importar o arquivo CSV.' : 'Não foi possível cadastrar o estudante. Verifique se o RA já existe.' }}
-                  Tente novamente.
+                  {{ error }}
                 </p>
               }
 
@@ -244,6 +253,18 @@
       </div>
     } @else if (!noStudents()) {
       @let book = gradebook();
+      @let recovery = selectedPeriod() === null;
+      @if (recovery) {
+        <p class="mb-3 text-sm text-slate-500 dark:text-slate-400">A recuperação se aplica a estudantes com média abaixo de 7.</p>
+        @if (loadingFinalGrades()) {
+          <p role="status" class="mb-3 text-sm">Atualizando as notas finais…</p>
+        } @else if (finalGradesFailed()) {
+          <p role="alert" class="mb-3 text-sm text-red-700 dark:text-red-300">
+            Não foi possível carregar as notas finais.
+            <button type="button" (click)="loadFinalGrades(discipline.id)" class="font-medium underline">Tentar novamente</button>
+          </p>
+        }
+      }
       <div aria-live="polite">
         @if (cellError(); as error) {
           <p id="cell-error" role="alert" class="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">{{ error }}</p>
@@ -258,10 +279,18 @@
                 <th scope="col" class="px-4 py-3 whitespace-nowrap" [class]="column.kind === 'exam' ? 'bg-brand-50 dark:bg-brand-950/40' : ''">
                   {{ column.label || 'Sem descrição' }}
                   <span class="block font-normal tracking-normal normal-case">
-                    {{ column.kind === 'exam' ? 'nota 0 a 10 · × ' + (examMax() | number: '1.2-2') + ' / 10' : 'Trabalho' }}
+                    @switch (column.kind) {
+                      @case ('exam') { nota 0 a 10 · × {{ examMax() | number: '1.2-2' }} / 10 }
+                      @case ('recovery') { máx. {{ discipline.recoveryGrade | number: '1.2-2' }} }
+                      @default { Trabalho }
+                    }
                   </span>
                 </th>
               }
+              @if (recovery) {
+                <th scope="col" class="px-4 py-3 whitespace-nowrap">Média dos períodos</th>
+                <th scope="col" class="px-4 py-3 whitespace-nowrap">Nota final</th>
+              } @else {
               <th scope="col" class="px-4 py-3 whitespace-nowrap">
                 Trabalhos
                 <span class="block font-normal tracking-normal normal-case">máx. {{ worksMax() | number: '1.2-2' }}</span>
@@ -270,6 +299,7 @@
                 Total
                 <span class="block font-normal tracking-normal normal-case">máx. {{ maxTotal() | number: '1.2-2' }}</span>
               </th>
+              }
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
@@ -306,7 +336,7 @@
                           [class]="draftIssue() ? 'border-red-500 ring-red-300 dark:ring-red-800' : 'border-brand-500 ring-brand-200 dark:ring-brand-800'"
                         />
                         @if (draftExamValue(); as value) {
-                          <span class="text-xs whitespace-nowrap text-slate-500 dark:text-slate-400" aria-live="polite">Valor: {{ value.stored | number: '1.1-1' }}</span>
+                          <span class="text-xs whitespace-nowrap text-slate-500 dark:text-slate-400" aria-live="polite">Valor: {{ value.weighted | number: '1.1-1' }}</span>
                         }
                         </div>
                         @if (draftIssue(); as issue) {
@@ -322,24 +352,30 @@
                           class="w-full rounded px-3 py-2 text-left whitespace-nowrap hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:hover:bg-transparent dark:hover:bg-white/10"
                         >
                           @for (grade of grades; track grade.id; let last = $last) {
-                            <span [title]="(grade.created | date: 'short') ?? ''">{{ shownGrade(grade, column) | number: '1.1-1' }}</span>@if (column.kind === 'exam') {&ngsp;<span
+                            <span [title]="(grade.created | date: 'short') ?? ''">{{ grade.grade | number: '1.2-2' }}</span>@if (column.kind === 'exam') {&ngsp;<span
                                 class="ml-1 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400"
-                                [title]="(shownGrade(grade, column) | number: '1.2-2') + ' × ' + (examMax() | number: '1.2-2') + ' / 10'"
-                              >Valor: {{ grade.grade | number: '1.2-2' }}</span>
+                                [title]="(grade.grade | number: '1.2-2') + ' × ' + (examMax() | number: '1.2-2') + ' / 10'"
+                              >Valor: {{ grade.weightedGrade | number: '1.1-1' }}</span>
                             }@if (!last) {<span class="text-slate-400"> · </span>}
                           } @empty {
-                            <span class="text-slate-400">—</span>
+                            <span class="text-slate-400">{{ recovery && finalGrades().get(row.studentId)?.recoveryRequired === false ? 'Dispensado' : '—' }}</span>
                           }
                         </button>
                       }
                     </td>
                   }
+                  @if (recovery) {
+                    @let result = finalGrades().get(row.studentId);
+                    <td class="px-4 py-3 whitespace-nowrap tabular-nums">{{ (result?.average | number: '1.1-1') ?? '—' }}</td>
+                    <td class="px-4 py-3 font-semibold whitespace-nowrap tabular-nums">{{ (result?.finalGrade | number: '1.1-1') ?? '—' }}</td>
+                  } @else {
                   <td class="px-4 py-3 whitespace-nowrap tabular-nums">
                     {{ row.worksTotal | number: '1.2-2' }}
                   </td>
                   <td class="px-4 py-3 font-semibold whitespace-nowrap tabular-nums">
-                    {{ row.total | number: '1.1-1' }}
+                    {{ periodTotal(row) | number: '1.1-1' }}
                   </td>
+                  }
                 </tr>
               } @empty {
                 <tr><td [attr.colspan]="book.columns.length + 3" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Nenhum estudante cadastrado. Use "Adicionar estudantes" para começar.</td></tr>

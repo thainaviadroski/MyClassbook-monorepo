@@ -44,10 +44,10 @@ describe('Disciplines', () => {
         discipline: 'Physics',
         courseId: 10,
         course: 'Engineering',
-        finalGrade: 0,
+        duration: 'ANNUAL',
         created: '2026-11-24T10:30:00',
       },
-      { id: 2, discipline: 'Calculus', courseId: 20, course: 'Mathematics' },
+      { id: 2, discipline: 'Calculus', courseId: 20, course: 'Mathematics', duration: 'SEMESTER' },
     ]);
     fixture.detectChanges();
 
@@ -57,7 +57,7 @@ describe('Disciplines', () => {
     expect(rows[0].querySelector('th a')?.getAttribute('href')).toBe('/disciplines/2');
     expect(rows[0].querySelector('td a')?.getAttribute('href')).toBe('/courses/20');
     expect(rows[1].textContent).toContain('Physics');
-    expect(rows[1].textContent).toContain('0,00');
+    expect(rows[1].textContent).toContain('Anual');
     expect(rows[1].textContent).toContain('24/11/2026');
     expect(rows[1].querySelector('td a')?.getAttribute('href')).toBe('/courses/10');
   });
