@@ -373,7 +373,16 @@
                     {{ row.worksTotal | number: '1.2-2' }}
                   </td>
                   <td class="px-4 py-3 font-semibold whitespace-nowrap tabular-nums">
-                    {{ periodTotal(row) | number: '1.1-1' }}
+                    @let total = periodTotal(row);
+                    {{ total | number: '1.1-1' }}
+                    <span
+                      class="ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-semibold"
+                      [class]="total >= 7
+                        ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+                        : total >= 3.9
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
+                          : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'"
+                    >{{ total >= 7 ? 'APROVADO' : total >= 3.9 ? 'EXAME' : 'REPROVADO' }}</span>
                   </td>
                   }
                 </tr>
