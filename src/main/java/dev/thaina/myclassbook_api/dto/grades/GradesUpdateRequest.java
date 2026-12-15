@@ -16,10 +16,14 @@ public record GradesUpdateRequest(
         Long disciplineId,
         @Schema(description = GradeDocs.GRADE, example = "8.00")
         @DecimalMin("0.0") @DecimalMax("10.0") @Digits(integer = 2, fraction = 2) BigDecimal grade,
-        @Schema(description = "Changing the type to RECOVERY clears the period")
+        @Schema(description = "Changing the type to RECOVERY clears the period; changing it to EXAM or RECOVERY "
+                + "clears the formula")
         GradeType type,
         @Schema(description = GradeDocs.PERIOD, example = "1", nullable = true)
         @Min(1) @Max(4) Integer period,
+        @Schema(description = GradeDocs.FORMULA + " Send an empty string to remove it.", example = "grade / 10 * 2",
+                nullable = true)
+        @Size(max = 200) String formula,
         @Size(min = 1, max = 100) String description
 ) {
 }

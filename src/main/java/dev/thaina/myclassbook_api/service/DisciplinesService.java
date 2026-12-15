@@ -274,7 +274,8 @@ public class DisciplinesService {
 
     /**
      * Changing the grade distribution cannot leave a student's grades out of it: in each period the academic
-     * works sum must stay within academicWorksGrade, and RECOVERY grades within recoveryGrade. The exam value
+     * works points (custom formulas applied) must stay within academicWorksGrade, and RECOVERY grades within
+     * recoveryGrade. The exam value
      * (score × examGrade / 10) is calculated from the stored score, so a new examGrade applies without migrating
      * grades, and it never exceeds examGrade; examGrade + academicWorksGrade ≤ finalGrade then keeps the period
      * grade within finalGrade.
@@ -289,7 +290,7 @@ public class DisciplinesService {
         long aboveRecovery = 0;
         for (List<Grades> studentGrades : gradesByStudent.values()) {
             boolean worksExceeded = discipline.getGradeDistributions().stream()
-                    .anyMatch(d -> worksOf(studentGrades, d.getPeriod()).compareTo(d.getAcademicWorksGrade()) > 0);
+                    .anyMatch(d -> worksOutOfLimits(studentGrades, d));
             boolean recoveryExceeded = studentGrades.stream()
                     .anyMatch(g -> g.getType() == GradeType.RECOVERY && g.getGrade().compareTo(recoveryLimit) > 0);
             if (worksExceeded) {
@@ -312,11 +313,20 @@ public class DisciplinesService {
         }
     }
 
-    private static BigDecimal worksOf(List<Grades> grades, Integer period) {
-        return grades.stream()
-                .filter(g -> g.getType().isAcademicWork() && Objects.equals(g.getPeriod(), period))
-                .map(Grades::getGrade)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    /**
+     * Academic works of the period, each through its custom formula evaluated with the new limits (a formula may
+     * use academicWorksGrade, examGrade or finalGrade): out of limits when their total exceeds academicWorksGrade
+     * or a formula gives a negative value. A formula that can no longer be evaluated (division by zero) rejects
+     * the change with its own message.
+     */
+    private static boolean worksOutOfLimits(List<Grades> grades, GradeDistributions distribution) {
+        List<BigDecimal> values = grades.stream()
+                .filter(g -> g.getType().isAcademicWork() && Objects.equals(g.getPeriod(), distribution.getPeriod()))
+                .map(g -> GradeWeights.academicWorkValue(g, distribution))
+                .toList();
+        BigDecimal total = values.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        return total.compareTo(distribution.getAcademicWorksGrade()) > 0
+                || values.stream().anyMatch(v -> v.signum() < 0);
     }
 
     @Transactional

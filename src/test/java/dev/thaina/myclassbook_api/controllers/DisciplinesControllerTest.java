@@ -14,6 +14,7 @@ import dev.thaina.myclassbook_api.repositories.StudentsRepository;
 import dev.thaina.myclassbook_api.service.DisciplinesService;
 import dev.thaina.myclassbook_api.service.GradesService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -77,6 +78,7 @@ class DisciplinesControllerTest {
     }
 
     @Test
+    @DisplayName("GET /disciplines/{id}/final-grades returns each period, the average and recovery info")
     void finalGradesShowEachPeriodAndTheAverage() throws Exception {
         mockMvc.perform(get("/api/v1/disciplines/{id}/final-grades", DISCIPLINE_ID))
                 .andExpect(status().isOk())
@@ -95,6 +97,7 @@ class DisciplinesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /disciplines with empty gradeDistributions returns 400")
     void createWithEmptyGradeDistributionsIsRejected() throws Exception {
         mockMvc.perform(post("/api/v1/disciplines").contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -106,6 +109,7 @@ class DisciplinesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /disciplines without duration returns 400")
     void createWithoutDurationIsRejected() throws Exception {
         mockMvc.perform(post("/api/v1/disciplines").contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -117,6 +121,7 @@ class DisciplinesControllerTest {
     }
 
     @Test
+    @DisplayName("PATCH /disciplines/{id} with a duration the current distribution does not fit returns 422")
     void patchRejectsADurationTheCurrentDistributionDoesNotFit() throws Exception {
         // The discipline has 2 SEMESTER periods, which a SEMESTER discipline cannot use
         mockMvc.perform(patch("/api/v1/disciplines/{id}", DISCIPLINE_ID).contentType(MediaType.APPLICATION_JSON)
@@ -126,6 +131,7 @@ class DisciplinesControllerTest {
     }
 
     @Test
+    @DisplayName("PATCH /disciplines/{id} reducing the works limit below a student's total returns 422")
     void reducingTheWorksLimitBelowAStudentTotalIsRejected() throws Exception {
         mockMvc.perform(patch("/api/v1/disciplines/{id}", DISCIPLINE_ID).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"gradeDistributions\": " + semester("7", "6", "1") + "}"))
@@ -134,6 +140,7 @@ class DisciplinesControllerTest {
     }
 
     @Test
+    @DisplayName("PATCH /disciplines/{id} returns the updated recovery grade and distribution")
     void patchReturnsTheNewDistribution() throws Exception {
         mockMvc.perform(patch("/api/v1/disciplines/{id}", DISCIPLINE_ID).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"recoveryGrade\": 8, \"gradeDistributions\": " + semester("10", "5", "5") + "}"))

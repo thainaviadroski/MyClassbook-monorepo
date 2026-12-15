@@ -15,7 +15,8 @@ import java.util.Set;
 /**
  * Final grade of a student in a discipline:
  * <ol>
- *   <li>each period of the distribution: exam part (score × examGrade / 10) + academic works part;</li>
+ *   <li>each period of the distribution: exam part (score × examGrade / 10) + academic works part (each work
+ *       through its custom formula, when it has one; see {@link GradeWeights#academicWorkValue});</li>
  *   <li>average of the period grades; a period without grades counts as 0;</li>
  *   <li>average below {@link #PASSING_AVERAGE} (compared after rounding, as shown in responses): the extra
  *       recovery period applies, and when the student has a RECOVERY grade (at most the discipline's
@@ -87,7 +88,7 @@ public final class FinalGradeCalculator {
         // The caps never apply to grades validated by GradesService; they keep the result inside the
         // distribution for older data whose limits were filled in by the V13 migration
         BigDecimal exam = cap(GradeWeights.examValue(examScore, distribution), distribution.getExamGrade());
-        BigDecimal works = cap(sumOf(grades, GradeType.ACADEMIC_WORK_TYPES), distribution.getAcademicWorksGrade());
+        BigDecimal works = cap(worksOf(grades, distribution), distribution.getAcademicWorksGrade());
         BigDecimal total = cap(exam.add(works), distribution.getFinalGrade());
         return new PeriodResult(distribution, hasExam ? examScore : null, exam, works, total);
     }
@@ -96,6 +97,14 @@ public final class FinalGradeCalculator {
         return grades.stream()
                 .filter(g -> types.contains(g.getType()))
                 .map(Grades::getGrade)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    // Points of the academic works of the period: each one through its custom formula, when it has one
+    public static BigDecimal worksOf(List<Grades> grades, GradeDistributions distribution) {
+        return grades.stream()
+                .filter(g -> g.getType().isAcademicWork())
+                .map(g -> GradeWeights.academicWorkValue(g, distribution))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 

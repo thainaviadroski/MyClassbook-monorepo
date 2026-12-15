@@ -19,6 +19,7 @@ public class GradesMapper {
                 .grade(request.grade())
                 .type(request.type())
                 .period(request.period())
+                .formula(normalizeFormula(request.formula()))
                 .description(request.description())
                 .build();
     }
@@ -34,6 +35,7 @@ public class GradesMapper {
                 entity.getGrade(),
                 GradeWeights.round(GradeWeights.weightedGrade(entity)),
                 entity.getType(),
+                entity.getFormula(),
                 entity.getDescription(),
                 entity.getCreated()
         );
@@ -49,8 +51,16 @@ public class GradesMapper {
         if (request.period() != null) {
             entity.setPeriod(request.period());
         }
+        if (request.formula() != null) {
+            entity.setFormula(normalizeFormula(request.formula()));
+        }
         if (request.description() != null) {
             entity.setDescription(request.description());
         }
+    }
+
+    // A blank formula means no formula (on PATCH, "" removes it)
+    private static String normalizeFormula(String formula) {
+        return formula == null || formula.isBlank() ? null : formula.strip();
     }
 }

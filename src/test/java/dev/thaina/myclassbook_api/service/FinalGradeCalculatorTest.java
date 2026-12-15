@@ -1,9 +1,11 @@
 package dev.thaina.myclassbook_api.service;
 
 import dev.thaina.myclassbook_api.entities.Disciplines;
+import dev.thaina.myclassbook_api.entities.Grades;
 import dev.thaina.myclassbook_api.entities.Students;
 import dev.thaina.myclassbook_api.entities.enums.GradeType;
 import dev.thaina.myclassbook_api.entities.enums.PeriodType;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -16,6 +18,7 @@ class FinalGradeCalculatorTest {
     private final Students student = student();
 
     @Test
+    @DisplayName("Final grade is the average of the period totals when no recovery is needed")
     void averageOfThePeriodsWithoutRecovery() {
         Disciplines discipline = discipline("6", "4", "10");
         // Period 1: 8 × 6 / 10 + 3 = 7.8; period 2: 10 × 6 / 10 + 2 = 8.0
@@ -34,6 +37,24 @@ class FinalGradeCalculatorTest {
     }
 
     @Test
+    @DisplayName("Academic works enter the period grade through their formula; works without formula count as is")
+    void worksUseTheirFormulaInThePeriodGrade() {
+        Disciplines discipline = discipline("6", "4", "10");
+        Grades assignment = grade(2, student, discipline, GradeType.ASSIGNMENT, "10", 1);
+        assignment.setFormula("grade / 10 * 2");
+        // Period 1: exam 8 × 6 / 10 = 4.8; works 2 (formula) + 1 (as is) = 3; total 7.8
+        FinalGradeCalculator.Result result = FinalGradeCalculator.calculate(discipline, List.of(
+                grade(1, student, discipline, GradeType.EXAM, "8", 1),
+                assignment,
+                grade(3, student, discipline, GradeType.PARTICIPATION, "1", 1)));
+
+        FinalGradeCalculator.PeriodResult period1 = result.periods().getFirst();
+        assertThat(period1.works()).isEqualByComparingTo("3");
+        assertThat(period1.total()).isEqualByComparingTo("7.8");
+    }
+
+    @Test
+    @DisplayName("A period without grades counts as zero in the average")
     void periodWithoutGradesCountsAsZero() {
         Disciplines discipline = discipline(PeriodType.TRIMESTER, "6", "4", "10");
         FinalGradeCalculator.Result result = FinalGradeCalculator.calculate(discipline, List.of(
@@ -48,6 +69,7 @@ class FinalGradeCalculatorTest {
     }
 
     @Test
+    @DisplayName("Recovery is averaged with the periods average when it is below 7")
     void recoveryIsAveragedWithThePeriodsWhenBelowSeven() {
         Disciplines discipline = discipline("6", "4", "10");
         // Period 1: 5 × 6 / 10 + 2 = 5.0; period 2: 6.0; average 5.5; recovery 9 -> (5.5 + 9) / 2 = 7.25
@@ -65,6 +87,7 @@ class FinalGradeCalculatorTest {
     }
 
     @Test
+    @DisplayName("Recovery value is capped at the discipline recovery grade")
     void recoveryIsCappedAtTheDisciplineRecoveryGrade() {
         Disciplines discipline = discipline("6", "4", "10");
         discipline.setRecoveryGrade(bd("7"));
@@ -77,6 +100,7 @@ class FinalGradeCalculatorTest {
     }
 
     @Test
+    @DisplayName("Recovery is ignored when the periods average reaches 7")
     void recoveryIsIgnoredWhenTheAverageReachesSeven() {
         Disciplines discipline = discipline("6", "4", "10");
         FinalGradeCalculator.Result result = FinalGradeCalculator.calculate(discipline, List.of(
@@ -93,6 +117,7 @@ class FinalGradeCalculatorTest {
     }
 
     @Test
+    @DisplayName("Passing (>= 7) is decided on the rounded average")
     void passingIsDecidedOnTheRoundedAverage() {
         assertThat(FinalGradeCalculator.isBelowPassing(bd("6.91"))).isFalse(); // shown as 7.0
         assertThat(FinalGradeCalculator.isBelowPassing(bd("6.9"))).isTrue();

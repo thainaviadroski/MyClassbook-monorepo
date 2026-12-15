@@ -16,7 +16,8 @@ public record PeriodFinalGradeResponse(
         BigDecimal examGrade,
         @Schema(description = "Exam weight of the period", example = "6.00")
         BigDecimal maxExamGrade,
-        @Schema(description = "Sum of ASSIGNMENT / PROJECT / PARTICIPATION grades of the period", example = "3.0")
+        @Schema(description = "Points of the ASSIGNMENT / PROJECT / PARTICIPATION grades of the period "
+                + "(each one through its formula, when it has one)", example = "3.0")
         BigDecimal academicWorksGrade,
         @Schema(description = "Academic works weight of the period", example = "4.00")
         BigDecimal maxAcademicWorksGrade,

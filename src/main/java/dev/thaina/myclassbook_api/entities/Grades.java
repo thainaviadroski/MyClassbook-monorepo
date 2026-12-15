@@ -42,6 +42,10 @@ public class Grades {
     @Column(name = "period")
     private Integer period;
 
+    // Optional custom formula of an academic work (see GradeFormula); null: the grade counts as is
+    @Column(name = "formula", length = 200)
+    private String formula;
+
     @Column(name = "description", length = 100)
     private String description;
 
@@ -59,6 +63,7 @@ public class Grades {
         this.grade = builder.grade;
         this.type = builder.type;
         this.period = builder.period;
+        this.formula = builder.formula;
         this.description = builder.description;
     }
 
@@ -114,6 +119,14 @@ public class Grades {
         this.period = period;
     }
 
+    public String getFormula() {
+        return formula;
+    }
+
+    public void setFormula(String formula) {
+        this.formula = formula;
+    }
+
     public String getDescription() {
         return description;
     }
@@ -138,6 +151,7 @@ public class Grades {
         private BigDecimal grade;
         private GradeType type;
         private Integer period;
+        private String formula;
         private String description;
 
         private Builder() {
@@ -170,6 +184,11 @@ public class Grades {
 
         public Builder period(Integer period) {
             this.period = period;
+            return this;
+        }
+
+        public Builder formula(String formula) {
+            this.formula = formula;
             return this;
         }
 

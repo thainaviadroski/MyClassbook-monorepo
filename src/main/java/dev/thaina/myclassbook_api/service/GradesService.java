@@ -79,6 +79,7 @@ public class GradesService {
 
         Grades newGrade = gradesMapper.toEntity(request, student, discipline);
         ensureValidPeriod(newGrade);
+        ensureValidFormula(newGrade);
         ensureWithinDisciplineLimits(newGrade);
         enrollIfNeeded(student, discipline);
         Grades grade = gradesRepository.save(newGrade);
@@ -107,8 +108,13 @@ public class GradesService {
         if (grade.getType().isRecovery() && request.period() == null) {
             grade.setPeriod(null);
         }
-        // Checked before any query, so an invalid period never reaches the database through an auto flush
+        // Likewise, a grade turned into EXAM or RECOVERY drops its formula, unless the request sends a new one
+        if (!grade.getType().isAcademicWork() && request.formula() == null) {
+            grade.setFormula(null);
+        }
+        // Checked before any query, so an invalid period or formula never reaches the database through an auto flush
         ensureValidPeriod(grade);
+        ensureValidFormula(grade);
         ensureWithinDisciplineLimits(grade);
 
         // Flush now so constraint violations surface here (mapped to 409) instead of failing at commit
@@ -210,6 +216,31 @@ public class GradesService {
         }
     }
 
+    /**
+     * A custom formula is optional and only for academic works (ASSIGNMENT / PROJECT / PARTICIPATION); its syntax,
+     * variables and functions are checked here (see {@link GradeFormula}). Its result is checked against the
+     * period limits by {@link #ensureWithinDisciplineLimits(Grades)}.
+     */
+    private void ensureValidFormula(Grades grade) {
+        String formula = grade.getFormula();
+        if (formula == null) {
+            return;
+        }
+        if (!grade.getType().isAcademicWork()) {
+            log.warn("event=GRADE_REJECTED reason=FORMULA_NOT_ALLOWED studentId={} disciplineId={} type={}",
+                    grade.getStudent().getId(), grade.getDiscipline().getId(), grade.getType());
+            throw new BusinessRuleException("Only academic works (" + GradeType.ACADEMIC_WORK_TYPES
+                    + ") take a formula; " + grade.getType() + " grades are calculated by the discipline rules");
+        }
+        try {
+            GradeFormula.parse(formula);
+        } catch (GradeFormula.InvalidFormulaException e) {
+            log.warn("event=GRADE_REJECTED reason=INVALID_FORMULA studentId={} disciplineId={} formula={}",
+                    grade.getStudent().getId(), grade.getDiscipline().getId(), formula);
+            throw e;
+        }
+    }
+
     private void rejectPeriod(Grades grade, String reason, String message) {
         log.warn("event=GRADE_REJECTED reason={} studentId={} disciplineId={} type={} period={}",
                 reason, grade.getStudent().getId(), grade.getDiscipline().getId(), grade.getType(), grade.getPeriod());
@@ -231,7 +262,8 @@ public class GradesService {
      * <ul>
      *   <li>EXAM: one per student, discipline and period; the score (0 to 10, checked by the request) is worth
      *       score × examGrade / 10, so it never exceeds examGrade.</li>
-     *   <li>ASSIGNMENT / PROJECT / PARTICIPATION: their sum in the period cannot exceed academicWorksGrade.</li>
+     *   <li>ASSIGNMENT / PROJECT / PARTICIPATION: their points in the period (each one through its custom formula,
+     *       when it has one) cannot exceed academicWorksGrade, and a formula cannot give a negative value.</li>
      *   <li>Since examGrade + academicWorksGrade ≤ finalGrade, a period grade within both never exceeds finalGrade.</li>
      *   <li>RECOVERY: see {@link #ensureRecoveryAllowed(Grades)}.</li>
      * </ul>
@@ -261,9 +293,23 @@ public class GradesService {
             return;
         }
 
-        BigDecimal otherWorks = gradesRepository.sumGrades(studentId, discipline.getId(), period,
-                GradeType.ACADEMIC_WORK_TYPES, excludeId);
-        BigDecimal works = otherWorks.add(grade.getGrade());
+        BigDecimal value = GradeWeights.academicWorkValue(grade, distribution);
+        if (value.signum() < 0) {
+            log.warn("event=GRADE_REJECTED reason=NEGATIVE_FORMULA_RESULT studentId={} disciplineId={} period={} type={} value={}",
+                    studentId, discipline.getId(), period, type, value);
+            throw new BusinessRuleException("Formula '" + grade.getFormula() + "' gives " + GradeWeights.round(value)
+                    + " for grade " + grade.getGrade() + "; an academic work cannot be worth less than 0");
+        }
+
+        // Points of the student's other works in the period (custom formulas applied); the grade being edited is
+        // left out by id, since the query may return the managed instance with its new values
+        List<Grades> otherWorkGrades = gradesRepository.findByStudentIdAndDisciplineId(studentId, discipline.getId())
+                .stream()
+                .filter(g -> g != grade && !Objects.equals(g.getId(), excludeId))
+                .filter(g -> Objects.equals(g.getPeriod(), period))
+                .toList();
+        BigDecimal otherWorks = FinalGradeCalculator.worksOf(otherWorkGrades, distribution);
+        BigDecimal works = otherWorks.add(value);
         BigDecimal worksLimit = distribution.getAcademicWorksGrade();
         if (works.compareTo(worksLimit) > 0) {
             log.warn("event=GRADE_REJECTED reason=EXCEEDS_ACADEMIC_WORKS_GRADE studentId={} disciplineId={} period={} type={} works={} limit={}",

@@ -10,6 +10,7 @@ import dev.thaina.myclassbook_api.repositories.GradesRepository;
 import dev.thaina.myclassbook_api.repositories.StudentsRepository;
 import dev.thaina.myclassbook_api.service.GradesService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -20,7 +21,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 import static dev.thaina.myclassbook_api.support.GradeFixtures.*;
@@ -56,7 +57,6 @@ class GradesControllerTest {
         student = student();
         when(studentsRepository.findById(STUDENT_ID)).thenReturn(Optional.of(student));
         when(disciplinesRepository.existsByIdAndStudentsId(DISCIPLINE_ID, STUDENT_ID)).thenReturn(true);
-        when(gradesRepository.sumGrades(anyLong(), anyLong(), anyInt(), any(), anyLong())).thenReturn(BigDecimal.ZERO);
         when(gradesRepository.save(any(Grades.class))).thenAnswer(inv -> {
             Grades g = inv.getArgument(0);
             g.setId(10L);
@@ -79,6 +79,7 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades exam 8 with exam grade 6 returns 201 and weighted grade 4.8")
     void examEightWithExamGradeSixReturnsWeightedGrade() throws Exception {
         withDiscipline("6", "4", "10");
 
@@ -90,6 +91,7 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades with a grade above 10 returns 400")
     void examAboveTenIsRejected() throws Exception {
         withDiscipline("6", "4", "10");
 
@@ -99,6 +101,7 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades with a period above 4 returns 400")
     void periodAboveFourIsRejected() throws Exception {
         withDiscipline("6", "4", "10");
 
@@ -108,6 +111,7 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades exam without period returns 422")
     void examWithoutPeriodIsRejected() throws Exception {
         withDiscipline("6", "4", "10");
 
@@ -117,6 +121,7 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades second exam in the same period returns 422")
     void secondExamInThePeriodIsRejected() throws Exception {
         withDiscipline("6", "4", "10");
         when(gradesRepository.existsByStudentIdAndDisciplineIdAndPeriodAndTypeAndIdNot(
@@ -128,6 +133,7 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("PATCH /grades/{id} exam from 8 to 9 returns weighted grade 5.4")
     void patchExamFromEightToNine() throws Exception {
         Disciplines discipline = withDiscipline("6", "4", "10");
         when(gradesRepository.findById(10L))
@@ -141,10 +147,11 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades academic work exceeding the period limit returns 422")
     void worksAboveAcademicWorksGradeAreRejected() throws Exception {
-        withDiscipline("6", "4", "10");
-        when(gradesRepository.sumGrades(anyLong(), anyLong(), anyInt(), eq(GradeType.ACADEMIC_WORK_TYPES), anyLong()))
-                .thenReturn(bd("3"));
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        when(gradesRepository.findByStudentIdAndDisciplineId(STUDENT_ID, DISCIPLINE_ID))
+                .thenReturn(List.of(grade(50L, student, discipline, GradeType.PROJECT, "3", 1)));
 
         postGrade("ASSIGNMENT", "1.5", "1")
                 .andExpect(status().isUnprocessableContent())
@@ -152,6 +159,48 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades academic work with formula returns 201 with the formula and its result as weighted grade")
+    void workWithFormulaIsAccepted() throws Exception {
+        withDiscipline("6", "4", "10");
+
+        mockMvc.perform(post("/api/v1/grades").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"studentId": %d, "disciplineId": %d, "grade": 8, "type": "ASSIGNMENT", "period": 1,
+                         "formula": "grade / 10 * academicWorksGrade / 2"}
+                        """.formatted(STUDENT_ID, DISCIPLINE_ID)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.grade").value(8))
+                .andExpect(jsonPath("$.formula").value("grade / 10 * academicWorksGrade / 2"))
+                .andExpect(jsonPath("$.weightedGrade").value(1.6));
+    }
+
+    @Test
+    @DisplayName("POST /grades with an invalid formula returns 422 explaining the error")
+    void invalidFormulaIsRejected() throws Exception {
+        withDiscipline("6", "4", "10");
+
+        mockMvc.perform(post("/api/v1/grades").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"studentId": %d, "disciplineId": %d, "grade": 8, "type": "ASSIGNMENT", "period": 1,
+                         "formula": "grade * bonus"}
+                        """.formatted(STUDENT_ID, DISCIPLINE_ID)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.message", containsString("Unknown variable 'bonus'")));
+    }
+
+    @Test
+    @DisplayName("POST /grades with a formula longer than 200 characters returns 400")
+    void tooLongFormulaIsRejected() throws Exception {
+        withDiscipline("6", "4", "10");
+
+        mockMvc.perform(post("/api/v1/grades").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"studentId": %d, "disciplineId": %d, "grade": 8, "type": "ASSIGNMENT", "period": 1,
+                         "formula": "%s"}
+                        """.formatted(STUDENT_ID, DISCIPLINE_ID, "grade" + " + 1".repeat(50))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.formula").exists());
+    }
+
+    @Test
+    @DisplayName("POST /grades recovery without period returns 201")
     void recoveryWithoutPeriodIsAccepted() throws Exception {
         withDiscipline("6", "4", "10");
 

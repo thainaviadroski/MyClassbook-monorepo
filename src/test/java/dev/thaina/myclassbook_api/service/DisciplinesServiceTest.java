@@ -8,6 +8,7 @@ import dev.thaina.myclassbook_api.dto.disciplines.GradeDistributionResponse;
 import dev.thaina.myclassbook_api.entities.Courses;
 import dev.thaina.myclassbook_api.entities.Disciplines;
 import dev.thaina.myclassbook_api.entities.GradeDistributions;
+import dev.thaina.myclassbook_api.entities.Grades;
 import dev.thaina.myclassbook_api.entities.Students;
 import dev.thaina.myclassbook_api.entities.enums.DisciplineDuration;
 import dev.thaina.myclassbook_api.entities.enums.GradeType;
@@ -21,6 +22,7 @@ import dev.thaina.myclassbook_api.repositories.GradeDistributionsRepository;
 import dev.thaina.myclassbook_api.repositories.GradesRepository;
 import dev.thaina.myclassbook_api.repositories.StudentsRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -110,6 +112,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Create without distribution uses the default periods of the duration (ANNUAL: 4, SEMESTER: 2 bimonthly)")
     void createWithoutDistributionUsesTheDurationDefault() {
         DisciplinesResponse annual = service.create(create(DisciplineDuration.ANNUAL, null));
         DisciplinesResponse semester = service.create(create(DisciplineDuration.SEMESTER, null));
@@ -129,6 +132,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("SEMESTER discipline accepts a distribution with 2 BIMONTHLY periods")
     void semesterDisciplineAcceptsTwoBimonthlyPeriods() {
         DisciplinesResponse response = service.create(create(DisciplineDuration.SEMESTER,
                 distribution(DisciplineDuration.SEMESTER, PeriodType.BIMONTHLY, "10", "7", "3")));
@@ -139,6 +143,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("SEMESTER discipline rejects period types only allowed in ANNUAL disciplines (e.g. TRIMESTER)")
     void semesterDisciplineRejectsAnnualPeriodTypes() {
         assertThatThrownBy(() -> service.create(create(DisciplineDuration.SEMESTER,
                 distribution(PeriodType.TRIMESTER, "10", "6", "4"))))
@@ -148,6 +153,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("SEMESTER discipline rejects 4 BIMONTHLY periods (only periods 1 to 2 are allowed)")
     void semesterDisciplineRejectsFourBimonthlyPeriods() {
         assertThatThrownBy(() -> service.create(create(DisciplineDuration.SEMESTER,
                 distribution(PeriodType.BIMONTHLY, "10", "6", "4"))))
@@ -157,6 +163,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Changing the duration is accepted when the current distribution fits the new duration")
     void changingTheDurationWithAFittingDistributionIsAccepted() {
         Disciplines twoBimonthly = Disciplines.builder()
                 .id(DISCIPLINE_ID)
@@ -177,6 +184,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Changing the duration is rejected when the current distribution does not fit and nothing is saved")
     void changingTheDurationWithoutAFittingDistributionIsRejected() {
         Disciplines bimonthly = discipline(PeriodType.BIMONTHLY, "6", "4", "10");
         when(disciplinesRepository.findById(DISCIPLINE_ID)).thenReturn(Optional.of(bimonthly));
@@ -188,6 +196,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Changing the duration together with a new distribution replaces the old distribution")
     void changingTheDurationWithANewDistributionReplacesIt() {
         DisciplinesResponse response = service.update(DISCIPLINE_ID, update(DisciplineDuration.SEMESTER, null,
                 distribution(DisciplineDuration.SEMESTER, PeriodType.BIMONTHLY, "10", "6", "4")));
@@ -198,6 +207,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Create saves one grade distribution per period, linked to the discipline")
     void createSavesOneDistributionPerPeriod() {
         DisciplinesResponse response = service.create(create(distribution(PeriodType.BIMONTHLY, "10", "6", "4")));
 
@@ -209,6 +219,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Distribution mixing different period types is rejected")
     void mixedPeriodTypesAreRejected() {
         List<GradeDistributionRequest> distributions = distribution(PeriodType.SEMESTER, "10", "6", "4");
         distributions.set(1, new GradeDistributionRequest(PeriodType.TRIMESTER, 2, bd("10"), bd("6"), bd("4")));
@@ -219,6 +230,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Distribution missing a period of its type is rejected")
     void incompletePeriodsAreRejected() {
         List<GradeDistributionRequest> distributions = distribution(PeriodType.TRIMESTER, "10", "6", "4");
         distributions.remove(2);
@@ -230,6 +242,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Distribution with a period beyond the limit of its type is rejected")
     void periodBeyondTheTypeIsRejected() {
         List<GradeDistributionRequest> distributions = distribution(PeriodType.SEMESTER, "10", "6", "4");
         distributions.add(new GradeDistributionRequest(PeriodType.SEMESTER, 3, bd("10"), bd("6"), bd("4")));
@@ -240,6 +253,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Distribution with a repeated period is rejected")
     void repeatedPeriodsAreRejected() {
         List<GradeDistributionRequest> distributions = distribution(PeriodType.SEMESTER, "10", "6", "4");
         distributions.set(1, new GradeDistributionRequest(PeriodType.SEMESTER, 1, bd("10"), bd("6"), bd("4")));
@@ -250,6 +264,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Exam + academic works limits above the period final grade are rejected")
     void limitsAboveTheFinalGradeAreRejected() {
         assertThatThrownBy(() -> service.update(DISCIPLINE_ID, update(null,
                 distribution(PeriodType.SEMESTER, "7", "6", "4"))))
@@ -259,6 +274,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Reducing the academic works limit below a student's current works total is rejected")
     void reducingTheWorksLimitBelowAStudentWorksIsRejected() {
         // works limit 1 < 3
         assertThatThrownBy(() -> service.update(DISCIPLINE_ID, update(null,
@@ -270,6 +286,51 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Reducing the works limit is accepted when a work's formula scales with academicWorksGrade")
+    void formulaScalingWithTheWorksLimitFollowsTheNewLimit() {
+        Grades scaled = grade(11L, student(), discipline, GradeType.ASSIGNMENT, "10");
+        scaled.setFormula("grade / 10 * academicWorksGrade");
+        when(gradesRepository.findByDisciplineId(DISCIPLINE_ID)).thenReturn(List.of(scaled));
+
+        // Worth 4 with the current limit 4, and 2 with the new limit 2
+        DisciplinesResponse response = service.update(DISCIPLINE_ID, update(null,
+                distribution(PeriodType.SEMESTER, "10", "8", "2")));
+
+        assertThat(response.gradeDistributions()).extracting(GradeDistributionResponse::academicWorksGrade)
+                .allSatisfy(works -> assertThat(works).isEqualByComparingTo("2"));
+    }
+
+    @Test
+    @DisplayName("A distribution change is rejected when a work's formula would exceed the new works limit")
+    void formulaExceedingTheNewWorksLimitIsRejected() {
+        Grades fixed = grade(11L, student(), discipline, GradeType.ASSIGNMENT, "10");
+        fixed.setFormula("grade / 10 * 3");
+        when(gradesRepository.findByDisciplineId(DISCIPLINE_ID)).thenReturn(List.of(fixed));
+
+        assertThatThrownBy(() -> service.update(DISCIPLINE_ID, update(null,
+                distribution(PeriodType.SEMESTER, "10", "8", "2"))))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("1 above a period academicWorksGrade");
+        verify(disciplinesRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("A distribution change is rejected when a work's formula would divide by zero with the new limits")
+    void formulaDividingByZeroWithTheNewLimitsIsRejected() {
+        Grades byExam = grade(11L, student(), discipline, GradeType.ASSIGNMENT, "3");
+        byExam.setFormula("grade / examGrade");
+        when(gradesRepository.findByDisciplineId(DISCIPLINE_ID)).thenReturn(List.of(byExam));
+
+        assertThatThrownBy(() -> service.update(DISCIPLINE_ID, update(null,
+                distribution(PeriodType.SEMESTER, "10", "0", "4"))))
+                .isInstanceOf(GradeFormula.InvalidFormulaException.class)
+                .hasMessageContaining("of grade 11")
+                .hasMessageContaining("divides by zero");
+        verify(disciplinesRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("Reducing the recovery grade below a student's current recovery grade is rejected")
     void reducingTheRecoveryGradeBelowAStudentRecoveryIsRejected() {
         assertThatThrownBy(() -> service.update(DISCIPLINE_ID, update("7", null)))
                 .isInstanceOf(BusinessRuleException.class)
@@ -278,6 +339,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Changing the exam grade updates the existing period rows in place (same ids)")
     void changingTheExamGradeUpdatesThePeriodsInPlace() {
         GradeDistributions period1 = discipline.distributionFor(1).orElseThrow();
 
@@ -292,6 +354,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Switching from SEMESTER to TRIMESTER periods adds the third period")
     void switchingToTrimesterAddsTheThirdPeriod() {
         DisciplinesResponse response = service.update(DISCIPLINE_ID, update(null,
                 distribution(PeriodType.TRIMESTER, "10", "6", "4")));
@@ -303,6 +366,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Removing a period that has no grades deletes its distribution")
     void removingAPeriodWithoutGradesDeletesIt() {
         Disciplines bimonthly = discipline(PeriodType.BIMONTHLY, "6", "4", "10");
         when(disciplinesRepository.findById(DISCIPLINE_ID)).thenReturn(Optional.of(bimonthly));
@@ -318,6 +382,7 @@ class DisciplinesServiceTest {
     }
 
     @Test
+    @DisplayName("Removing a period that already has grades is rejected and nothing is deleted")
     void removingAPeriodWithGradesIsRejected() {
         Disciplines bimonthly = discipline(PeriodType.BIMONTHLY, "6", "4", "10");
         when(disciplinesRepository.findById(DISCIPLINE_ID)).thenReturn(Optional.of(bimonthly));

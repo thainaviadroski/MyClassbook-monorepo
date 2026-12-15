@@ -19,6 +19,8 @@ public record GradesResponse(
         @Schema(description = GradeDocs.WEIGHTED_GRADE, example = "4.8")
         BigDecimal weightedGrade,
         GradeType type,
+        @Schema(description = GradeDocs.FORMULA, example = "grade / 10 * 2", nullable = true)
+        String formula,
         String description,
         LocalDateTime created
 ) {

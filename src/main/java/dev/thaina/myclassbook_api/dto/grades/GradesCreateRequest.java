@@ -20,6 +20,8 @@ public record GradesCreateRequest(
         @NotNull GradeType type,
         @Schema(description = GradeDocs.PERIOD, example = "1", nullable = true)
         @Min(1) @Max(4) Integer period,
+        @Schema(description = GradeDocs.FORMULA, example = "grade / 10 * 2", nullable = true)
+        @Size(max = 200) String formula,
         @Size(max = 100) String description
 ) {
 }
