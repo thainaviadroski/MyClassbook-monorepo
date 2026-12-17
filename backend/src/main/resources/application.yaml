@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: myclassbook-api
+  config:
+    import: optional:file:.env[.properties]
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+logging:
+  pattern:
+    # Correlation data added by RequestLoggingFilter, used to trace each user's sequence of events
+    level: "%5p [req=%X{requestId:-} client=%X{clientId:-} session=%X{sessionId:-}]"
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
