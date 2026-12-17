@@ -10,9 +10,10 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { LucideSettings2 } from '@lucide/angular';
 import { Observable, Subscription, forkJoin, map, switchMap, tap } from 'rxjs';
 
 import { DragZoneFile } from '../../../components/drag-zone-file/drag-zone-file';
@@ -20,14 +21,41 @@ import { Skeleton } from '../../../components/skeleton/skeleton';
 import { DisciplineService, GradeService, StudentService } from '../../../services';
 import { apiErrorMessage } from '../../../services/api-error-message';
 import {
+  CompositionConfig,
   DISCIPLINE_DURATION_LABELS,
   Discipline,
   GRADE_PERIOD_LABELS,
   Grade,
+  GradeComposition,
   Student,
   StudentFinalGrade,
 } from '../../../shared/models';
+import {
+  FORMULA_MAX_LENGTH,
+  FormulaVariables,
+  evaluateFormula,
+  formulaError,
+} from '../../../shared/formula/grade-formula';
 import { notBlank } from '../../../shared/validators/not-blank.validator';
+import {
+  calculateWorkGrade,
+  compositionConfig,
+  compositionInput,
+  configSummary,
+  isZeroedOutcome,
+  outcomeLabel,
+  parseDecimal,
+  sameConfig,
+  weightPercentages,
+  workGradeError,
+} from '../../../shared/work-grade/work-grade';
+import {
+  DEFAULT_WORK_FORMULA,
+  WorkConfigFields,
+  readWorkConfig,
+  workConfigForm,
+} from './work-config-fields/work-config-fields';
+import { WorkConfigChange, WorkConfigModal, WorkConfigTarget } from './work-config-modal/work-config-modal';
 
 /** Raw exam scores use a scale of 0 to 10. */
 const GRADE_SCALE = 10;
@@ -55,6 +83,31 @@ export interface GradebookColumn {
   key: string;
   label: string;
   kind: 'exam' | 'work' | 'recovery';
+  /** Formula of a work column, sent with the grades created in it. */
+  formula?: string;
+  /**
+   * Settings of a written + presentation work: a column is one when any of its grades has a
+   * composition, and takes the settings of the most recent. Sent with the grades created in it.
+   */
+  composition?: CompositionConfig;
+  /** The column's grades don't all share the same settings. */
+  configMismatch?: boolean;
+}
+
+/** A work column created on this page that has no grade yet. */
+interface NewColumn {
+  label: string;
+  formula: string | null;
+  composition?: CompositionConfig | null;
+}
+
+/** Sub-cell of a written + presentation work: the two parts and the calculated grade. */
+export type CompositePart = 'written' | 'presentation' | 'grade';
+
+/** Text of the two parts while a written + presentation cell is edited; empty means not done. */
+interface CompositeDraft {
+  written: string;
+  presentation: string;
 }
 
 export interface GradebookRow {
@@ -83,8 +136,17 @@ function cellId({ studentId, columnKey }: CellRef): string {
   return `${studentId}|${columnKey}`;
 }
 
+/**
+ * Points a work adds to its period: the formula's result (the API's weightedGrade) when it has
+ * one, the value typed otherwise. weightedGrade is rounded up to 1 decimal, so it is not used
+ * for works without a formula.
+ */
+function workPoints(grade: Grade): number {
+  return grade.formula ? grade.weightedGrade : grade.grade;
+}
+
 function sum(grades: readonly Grade[] | undefined): number {
-  return (grades ?? []).reduce((total, grade) => total + grade.grade, 0);
+  return (grades ?? []).reduce((total, grade) => total + workPoints(grade), 0);
 }
 
 /** Rounds to the 2 decimals the API keeps. */
@@ -94,7 +156,17 @@ function round2(value: number): number {
 
 @Component({
   selector: 'app-discipline-detail',
-  imports: [DatePipe, DecimalPipe, DragZoneFile, ReactiveFormsModule, RouterLink, Skeleton],
+  imports: [
+    DatePipe,
+    DecimalPipe,
+    DragZoneFile,
+    LucideSettings2,
+    ReactiveFormsModule,
+    RouterLink,
+    Skeleton,
+    WorkConfigFields,
+    WorkConfigModal,
+  ],
   templateUrl: './discipline-detail.html',
 })
 export class DisciplineDetail {
@@ -117,6 +189,8 @@ export class DisciplineDetail {
 
   private readonly dropZone = viewChild(DragZoneFile);
   private readonly cellInput = viewChild<ElementRef<HTMLInputElement>>('cellInput');
+  private readonly writtenInput = viewChild<ElementRef<HTMLInputElement>>('writtenInput');
+  private readonly presentationInput = viewChild<ElementRef<HTMLInputElement>>('presentationInput');
 
   readonly id = input.required<string>();
 
@@ -143,13 +217,19 @@ export class DisciplineDetail {
   protected readonly finalGradesFailed = signal(false);
 
   /** Work columns created here that have no grade yet (they only live on this page). */
-  protected readonly newColumns = signal<ReadonlyMap<number, string[]>>(new Map());
+  protected readonly newColumns = signal<ReadonlyMap<number, NewColumn[]>>(new Map());
 
   /** The cell being edited, its text, and the cells whose save is in flight. */
   protected readonly editing = signal<CellRef | null>(null);
   protected readonly draft = signal('');
   protected readonly savingCells = signal<ReadonlySet<string>>(new Set());
   protected readonly cellError = signal<string | null>(null);
+  /** Text of both parts while a written + presentation cell is edited (null otherwise), and the part focused. */
+  protected readonly compositeDraft = signal<CompositeDraft | null>(null);
+  protected readonly editingPart = signal<Exclude<CompositePart, 'grade'>>('written');
+
+  /** Key of the work column whose settings modal is open. */
+  protected readonly configKey = signal<string | null>(null);
 
   protected readonly action = signal<'column' | 'students' | null>(null);
   protected readonly studentMode = signal<'csv' | 'manual'>('csv');
@@ -162,7 +242,14 @@ export class DisciplineDetail {
 
   protected readonly columnForm = this.fb.group({
     name: ['', [notBlank, Validators.maxLength(100)]],
+    /** Optional formula of the column's grades (see grade-formula.ts). */
+    formula: ['', Validators.maxLength(FORMULA_MAX_LENGTH)],
+    /** One grade typed per student, or a written part + presentation. */
+    entry: this.fb.control<'single' | 'composite'>('single'),
+    /** Settings of a written + presentation work; disabled (ignored) for a single grade. */
+    work: workConfigForm(this.fb),
   });
+  protected readonly formulaMaxLength = FORMULA_MAX_LENGTH;
 
   protected readonly studentForm = this.fb.group({
     name: ['', [notBlank, Validators.maxLength(255)]],
@@ -170,6 +257,9 @@ export class DisciplineDetail {
   });
 
   private readonly columnName = toSignal(this.columnForm.controls.name.valueChanges, {
+    initialValue: '',
+  });
+  private readonly columnFormula = toSignal(this.columnForm.controls.formula.valueChanges, {
     initialValue: '',
   });
 
@@ -202,11 +292,27 @@ export class DisciplineDetail {
       ? [RECOVERY_COLUMN]
       : [{ key: EXAM_KEY, label: EXAM_COLUMN, kind: 'exam' }];
     const columnKeys = new Set(columns.map((column) => column.key));
-    const addColumn = (label: string) => {
+    const addColumn = (label: string, formula?: string | null, composition?: CompositionConfig | null) => {
       const key = this.columnKey(label);
-      if (columnKeys.has(key)) return;
+      const existing = columns.find((column) => column.key === key);
+      // A column takes the formula of its first grade that has one, and the settings of its
+      // most recent composite grade (grades come oldest first).
+      if (existing) {
+        if (formula && !existing.formula) existing.formula = formula;
+        if (composition) {
+          if (existing.composition && !sameConfig(existing.composition, composition)) existing.configMismatch = true;
+          existing.composition = compositionConfig(composition);
+        }
+        return;
+      }
       columnKeys.add(key);
-      columns.push({ key, label: label.trim(), kind: 'work' });
+      columns.push({
+        key,
+        label: label.trim(),
+        kind: 'work',
+        ...(formula ? { formula } : {}),
+        ...(composition ? { composition: compositionConfig(composition) } : {}),
+      });
     };
 
     for (const grade of ordered) {
@@ -220,15 +326,17 @@ export class DisciplineDetail {
 
       const exam = isExam(grade);
       const key = recovery ? RECOVERY_KEY : exam ? EXAM_KEY : this.columnKey(grade.description);
-      if (!exam && !recovery) addColumn(grade.description ?? '');
+      if (!exam && !recovery) addColumn(grade.description ?? '', grade.formula, grade.composition);
       const cell = row.cells.get(key) ?? [];
       cell.push(grade);
       row.cells.set(key, cell);
-      if (!exam && !recovery) row.worksTotal += grade.grade;
-      if (!recovery) row.total += exam ? this.examContribution(grade.grade) : grade.grade;
+      if (!exam && !recovery) row.worksTotal += workPoints(grade);
+      if (!recovery) row.total += exam ? this.examContribution(grade.grade) : workPoints(grade);
     }
     if (period != null) {
-      for (const label of this.newColumns().get(period) ?? []) addColumn(label);
+      for (const column of this.newColumns().get(period) ?? []) {
+        addColumn(column.label, column.formula, column.composition);
+      }
     }
 
     return {
@@ -254,6 +362,24 @@ export class DisciplineDetail {
     return null;
   });
 
+  /** Why the new column's formula is invalid (checked with the highest grade and this period's limits). */
+  protected readonly columnFormulaIssue = computed(() => {
+    const formula = this.columnFormula().trim();
+    if (!formula) return null;
+    const error = formulaError(formula, this.formulaVariables(GRADE_SCALE));
+    return error ? `Fórmula inválida. ${error}` : null;
+  });
+
+  /** Variables a formula sees in the selected period, with the value typed as grade. */
+  private formulaVariables(grade: number): FormulaVariables {
+    return {
+      grade,
+      academicWorksGrade: this.worksMax(),
+      examGrade: this.examMax(),
+      finalGrade: this.maxTotal(),
+    };
+  }
+
   /** The row and column of the cell being edited. */
   private readonly editingCell = computed(() => {
     const ref = this.editing();
@@ -268,33 +394,133 @@ export class DisciplineDetail {
   protected readonly draftIssue = computed(() => {
     const cell = this.editingCell();
     const text = this.normalizedDraft();
-    if (!cell || text === '') return null;
+    if (!cell || cell.column.composition || text === '') return null;
 
     const typed = Number(text);
     if (!Number.isFinite(typed) || typed < 0) return 'Informe um número maior ou igual a zero.';
 
     const { row, column } = cell;
+    const formula = this.cellFormula(row, column);
     const maximum = this.cellMax(row, column);
     if (typed > maximum + EPSILON) {
       switch (column.kind) {
         case 'exam': return `A nota da prova vai de 0 a ${this.format(GRADE_SCALE)}.`;
         case 'recovery': return `A nota da recuperação vai de 0 a ${this.format(maximum)}.`;
-        case 'work': return `A soma dos trabalhos não pode passar de ${this.format(this.worksMax())}. Disponível: ${this.format(maximum)}.`;
+        case 'work': return formula
+          ? `A nota vai de 0 a ${this.format(GRADE_SCALE)}.`
+          : `A soma dos trabalhos não pode passar de ${this.format(this.worksMax())}. Disponível: ${this.format(maximum)}.`;
       }
     }
     if (Math.abs(typed - round2(typed)) > EPSILON) return 'Informe uma nota com até duas casas decimais.';
+    if (formula) {
+      // Checked locally for early feedback; the API has the final word.
+      const points = this.previewPoints(formula, typed);
+      const available = this.availablePoints(row, column);
+      if (points != null && points < -EPSILON) return 'Pela fórmula, essa nota vale menos que 0.';
+      if (points != null && points > available + EPSILON) {
+        return `Pela fórmula, essa nota vale ${this.format(points)} e a soma dos trabalhos não pode passar de ${this.format(this.worksMax())}. Disponível: ${this.format(available)}.`;
+      }
+    }
     return null;
   });
 
   /**
-   * While an exam cell is edited with a valid score, the value it adds to the
-   * final grade (score × examGrade / 10). Wrapped so that 0 still renders.
+   * While an exam cell, or a work cell with a formula, is edited with a valid value: what it
+   * adds to the period grade (score × examGrade / 10, or the formula's result), rounded up
+   * like the API does. Wrapped so that 0 still renders.
    */
-  protected readonly draftExamValue = computed(() => {
+  protected readonly draftValue = computed(() => {
     const cell = this.editingCell();
     const text = this.normalizedDraft();
-    if (cell?.column.kind !== 'exam' || text === '' || this.draftIssue()) return null;
-    return { weighted: this.roundUp(this.examContribution(Number(text))) };
+    if (!cell || cell.column.composition || text === '' || this.draftIssue()) return null;
+    if (cell.column.kind === 'exam') return { weighted: this.roundUp(this.examContribution(Number(text))) };
+    const formula = this.cellFormula(cell.row, cell.column);
+    const points = formula ? this.previewPoints(formula, Number(text)) : null;
+    return points == null ? null : { weighted: this.roundUp(points) };
+  });
+
+  /** Whether the selected period has a written + presentation column (the header then takes two rows). */
+  protected readonly hasComposite = computed(() => this.gradebook().columns.some((column) => column.composition));
+
+  /** Number of table columns: a written + presentation work takes 3. */
+  protected readonly columnCount = computed(() =>
+    this.gradebook().columns.reduce((count, column) => count + (column.composition ? 3 : 1), 3),
+  );
+
+  /**
+   * While a written + presentation cell is edited: the composition it would send (null when both
+   * parts are empty) and the cell. Scores are NaN when not a number.
+   */
+  private readonly compositeEdit = computed(() => {
+    const cell = this.editingCell();
+    const draft = this.compositeDraft();
+    const config = cell && this.cellConfig(cell.row, cell.column);
+    if (!cell || !draft || !config) return null;
+    const written = parseDecimal(draft.written);
+    const presentation = parseDecimal(draft.presentation);
+    return {
+      ...cell,
+      input: written == null && presentation == null ? null : compositionInput(config, written, presentation),
+    };
+  });
+
+  /** Why the two parts typed can't be saved, or null. Both empty: not done (deletes the grade). */
+  protected readonly compositeIssue = computed(() => {
+    const edit = this.compositeEdit();
+    if (!edit?.input) return null;
+    const error = workGradeError(edit.input);
+    if (error) return error;
+
+    // Checked locally for early feedback; the API has the final word.
+    const { row, column, input } = edit;
+    const score = calculateWorkGrade(input).finalScore;
+    const formula = this.cellFormula(row, column);
+    const points = formula ? this.previewPoints(formula, score) : score;
+    const available = this.availablePoints(row, column);
+    if (points != null && points < -EPSILON) return 'Pela fórmula, essa nota vale menos que 0.';
+    if (points != null && points > available + EPSILON) {
+      const limit = `a soma dos trabalhos não pode passar de ${this.format(this.worksMax())}. Disponível: ${this.format(available)}.`;
+      return formula
+        ? `Pela fórmula, a nota ${this.format(score)} vale ${this.format(points)} e ${limit}`
+        : `A nota calculada (${this.format(score)}) passa do limite: ${limit}`;
+    }
+    return null;
+  });
+
+  /** Preview of the grade being typed: the calculated score, how, and the formula's result. */
+  protected readonly compositePreview = computed(() => {
+    const edit = this.compositeEdit();
+    if (!edit?.input || this.compositeIssue()) return null;
+    const result = calculateWorkGrade(edit.input);
+    const formula = this.cellFormula(edit.row, edit.column);
+    const points = formula ? this.previewPoints(formula, result.finalScore) : null;
+    return {
+      score: result.finalScore,
+      outcome: result.outcome,
+      label: outcomeLabel(result.outcome),
+      zeroed: isZeroedOutcome(result.outcome),
+      weighted: points == null ? null : this.roundUp(points),
+    };
+  });
+
+  /** What the settings modal edits: the column, its grades in the period and the period's limits. */
+  protected readonly configTarget = computed<WorkConfigTarget | null>(() => {
+    const key = this.configKey();
+    const book = this.gradebook();
+    const column = book.columns.find((candidate) => candidate.key === key);
+    if (!column?.composition) return null;
+    return {
+      label: column.label,
+      config: column.composition,
+      formula: column.formula ?? null,
+      mismatch: !!column.configMismatch,
+      entries: book.rows.flatMap((row) => {
+        const grades = row.cells.get(column.key) ?? [];
+        const otherWorks = row.worksTotal - sum(grades);
+        return grades.map((grade) => ({ grade, studentName: row.studentName, otherWorks }));
+      }),
+      variables: { academicWorksGrade: this.worksMax(), examGrade: this.examMax(), finalGrade: this.maxTotal() },
+    };
   });
 
   constructor() {
@@ -316,6 +542,7 @@ export class DisciplineDetail {
       this.saving.set(false);
       this.cancelEdit();
       this.cellError.set(null);
+      this.configKey.set(null);
       this.closeAction();
       this.loadDiscipline(routeId);
       onCleanup(() => requests.unsubscribe());
@@ -327,6 +554,30 @@ export class DisciplineDetail {
       if (element && this.editing()) {
         element.focus();
         element.select();
+      }
+    });
+
+    // Same for a written + presentation cell, on the part that was clicked.
+    effect(() => {
+      const part = this.editingPart();
+      const element = (part === 'presentation' ? this.presentationInput() : this.writtenInput())?.nativeElement;
+      if (element && this.editing() && document.activeElement !== element) {
+        element.focus();
+        element.select();
+      }
+    });
+
+    // A written + presentation work starts from the default settings and a formula that scales its
+    // grade (0 to 10) to the works limit; the formula can still be edited or removed.
+    this.columnForm.controls.work.disable();
+    this.columnForm.controls.entry.valueChanges.pipe(takeUntilDestroyed()).subscribe((entry) => {
+      const { work, formula } = this.columnForm.controls;
+      if (entry === 'composite') {
+        work.enable();
+        if (!formula.value.trim()) formula.setValue(DEFAULT_WORK_FORMULA);
+      } else {
+        work.disable();
+        if (formula.value.trim() === DEFAULT_WORK_FORMULA) formula.setValue('');
       }
     });
   }
@@ -411,6 +662,7 @@ export class DisciplineDetail {
     if (period === this.selectedPeriod()) return;
     this.cancelEdit();
     this.cellError.set(null);
+    this.configKey.set(null);
     if (this.action() === 'column') this.closeAction();
     this.selectedPeriod.set(period);
   }
@@ -444,10 +696,65 @@ export class DisciplineDetail {
     return ![...this.savingCells()].some((id) => id.startsWith(prefix));
   }
 
+  /**
+   * Formula applied to a work cell's value: its grade's formula, or the column's for a cell
+   * without a grade yet. Null for exam and recovery cells.
+   */
+  protected cellFormula(row: GradebookRow, column: GradebookColumn): string | null {
+    if (column.kind !== 'work') return null;
+    const current = this.cellGrades(row, column)[0];
+    return (current ? current.formula : column.formula) || null;
+  }
+
+  /**
+   * Settings of a written + presentation cell: its grade's, or the column's for a cell without a
+   * composite grade yet. Null when the column is not a written + presentation work.
+   */
+  protected cellConfig(row: GradebookRow, column: GradebookColumn): CompositionConfig | null {
+    if (!column.composition) return null;
+    const composition = this.cellGrades(row, column)[0]?.composition;
+    return composition ? compositionConfig(composition) : column.composition;
+  }
+
+  /** Composition of the cell's grade, if it has one. */
+  protected cellComposition(row: GradebookRow, column: GradebookColumn): GradeComposition | null {
+    return this.cellGrades(row, column)[0]?.composition ?? null;
+  }
+
+  /** Summary of a written + presentation column's settings, for its header. */
+  protected columnSummary(column: GradebookColumn): string {
+    return column.composition ? configSummary(column.composition, this.locale, column.formula) : '';
+  }
+
+  /** Small badge for a grade not calculated as a plain weighted average, or null. */
+  protected outcomeBadge(composition: GradeComposition | null): { text: string; zeroed: boolean; title: string } | null {
+    if (!composition || composition.outcome === 'WEIGHTED') return null;
+    const zeroed = isZeroedOutcome(composition.outcome);
+    const percent = new Intl.NumberFormat(this.locale, { maximumFractionDigits: 2 });
+    const [written, presentation] = weightPercentages(
+      composition.effectiveWrittenWeight, composition.effectivePresentationWeight,
+    ) ?? [0, 0];
+    return {
+      text: zeroed
+        ? 'zerada'
+        : composition.outcome === 'OPTIONAL_MISSING_REDISTRIBUTED' ? 'peso redistribuído' : 'conta 0 no peso',
+      zeroed,
+      title: `${outcomeLabel(composition.outcome)}. Pesos efetivos: escrita ${percent.format(written)}%`
+        + ` · apresentação ${percent.format(presentation)}%`,
+    };
+  }
+
   /** Highest value the cell accepts, in the same scale it is typed in, for the input's hint. */
   protected cellMax(row: GradebookRow, column: GradebookColumn): number {
     if (column.kind === 'exam') return GRADE_SCALE;
     if (column.kind === 'recovery') return this.discipline()?.recoveryGrade ?? 0;
+    // With a formula the value typed is the formula's input (0 to 10), not points.
+    if (this.cellFormula(row, column)) return GRADE_SCALE;
+    return this.availablePoints(row, column);
+  }
+
+  /** Works points still available in the period for this cell (formulas applied). */
+  private availablePoints(row: GradebookRow, column: GradebookColumn): number {
     const otherWorks = row.worksTotal - sum(row.cells.get(column.key));
     return Math.max(0, this.worksMax() - otherWorks);
   }
@@ -462,17 +769,46 @@ export class DisciplineDetail {
     return this.roundUp(Math.min(row.total, this.maxTotal()));
   }
 
-  protected startEdit(row: GradebookRow, column: GradebookColumn): void {
+  /**
+   * Opens a cell's editor. A written + presentation cell opens both parts, focused on the part
+   * clicked (the written part when the grade was).
+   */
+  protected startEdit(row: GradebookRow, column: GradebookColumn, part: CompositePart = 'written'): void {
     if (!this.canEdit(row, column) || this.loadingGradebook()) return;
     this.cellError.set(null);
     const current = this.cellGrades(row, column)[0];
-    this.draft.set(current ? String(current.grade) : '');
+    if (column.composition) {
+      const composition = current?.composition;
+      const text = (score: number | null | undefined) => (score == null ? '' : String(score));
+      this.draft.set('');
+      this.compositeDraft.set({
+        // A grade typed directly becomes the written part.
+        written: composition ? text(composition.writtenScore) : text(current?.grade),
+        presentation: text(composition?.presentationScore),
+      });
+      this.editingPart.set(part === 'presentation' ? 'presentation' : 'written');
+    } else {
+      this.compositeDraft.set(null);
+      this.draft.set(current ? String(current.grade) : '');
+    }
     this.editing.set({ studentId: row.studentId, columnKey: column.key });
   }
 
   protected cancelEdit(): void {
     this.editing.set(null);
     this.draft.set('');
+    this.compositeDraft.set(null);
+  }
+
+  protected setCompositeDraft(part: Exclude<CompositePart, 'grade'>, value: string): void {
+    this.compositeDraft.update((draft) => draft && { ...draft, [part]: value });
+  }
+
+  /** Saves a written + presentation cell when the focus leaves the pair (not when it moves between both parts). */
+  protected onCompositeBlur(event: FocusEvent, row: GradebookRow, column: GradebookColumn): void {
+    const next = event.relatedTarget;
+    if (next && (next === this.writtenInput()?.nativeElement || next === this.presentationInput()?.nativeElement)) return;
+    if (this.isEditing(row, column)) this.commit('stay');
   }
 
   protected onCellKeydown(event: KeyboardEvent): void {
@@ -496,6 +832,10 @@ export class DisciplineDetail {
    */
   protected commit(next: 'down' | 'stay'): void {
     const cell = this.editingCell();
+    if (cell?.column.composition) {
+      this.commitComposite(next);
+      return;
+    }
     const disciplineId = this.discipline()?.id;
     if (!cell || disciplineId == null || this.draftIssue()) return;
 
@@ -513,15 +853,69 @@ export class DisciplineDetail {
         const fields = { disciplineId, studentId: row.studentId, grade: value, description: column.label };
         request$ = this.gradeService.create(period == null
           ? { ...fields, type: 'RECOVERY' }
-          : { ...fields, period, type: column.kind === 'exam' ? 'EXAM' : 'ASSIGNMENT' });
+          : column.kind === 'exam'
+            ? { ...fields, period, type: 'EXAM' }
+            : { ...fields, period, type: 'ASSIGNMENT', ...(column.formula ? { formula: column.formula } : {}) });
       } else if (Math.abs(existing.grade - value) > EPSILON) {
         request$ = this.gradeService.update(existing.id, { grade: value });
       }
     }
 
     this.moveEditor(next === 'down' ? this.rowBelow(row) : null, column);
-    if (!request$) return;
+    if (request$) this.saveCell(row, column, existing, request$, period, disciplineId);
+  }
 
+  /**
+   * Saves a written + presentation cell. A new grade is POSTed with the column's settings and formula
+   * plus both scores (never a grade); an existing one is PATCHed with its whole composition, since the
+   * API replaces it. Both parts empty deletes the grade: that is never sent as a zeroed work.
+   */
+  private commitComposite(next: 'down' | 'stay'): void {
+    const edit = this.compositeEdit();
+    const disciplineId = this.discipline()?.id;
+    const period = this.selectedPeriod();
+    if (!edit || disciplineId == null || period == null || this.compositeIssue()) return;
+
+    const { row, column, input } = edit;
+    const existing = this.cellGrades(row, column)[0];
+    let request$: Observable<Grade | null> | null = null;
+    if (!input) {
+      if (existing) request$ = this.gradeService.delete(existing.id).pipe(map(() => null));
+    } else {
+      const round = (score: number | null) => (score == null ? null : round2(score));
+      const composition = { ...input, writtenScore: round(input.writtenScore), presentationScore: round(input.presentationScore) };
+      if (!existing) {
+        request$ = this.gradeService.create({
+          disciplineId,
+          studentId: row.studentId,
+          period,
+          type: 'ASSIGNMENT',
+          description: column.label,
+          ...(column.formula ? { formula: column.formula } : {}),
+          composition,
+        });
+      } else if (
+        !existing.composition ||
+        existing.composition.writtenScore !== composition.writtenScore ||
+        existing.composition.presentationScore !== composition.presentationScore
+      ) {
+        request$ = this.gradeService.update(existing.id, { composition });
+      }
+    }
+
+    this.moveEditor(next === 'down' ? this.rowBelow(row) : null, column, this.editingPart());
+    if (request$) this.saveCell(row, column, existing, request$, period, disciplineId);
+  }
+
+  /** Sends a cell's request, then puts the grade saved in place (or reports why it failed). */
+  private saveCell(
+    row: GradebookRow,
+    column: GradebookColumn,
+    existing: Grade | undefined,
+    request$: Observable<Grade | null>,
+    period: number | null,
+    disciplineId: number,
+  ): void {
     const id = cellId({ studentId: row.studentId, columnKey: column.key });
     this.savingCells.update((cells) => new Set(cells).add(id));
     this.requests.add(request$.subscribe({
@@ -533,7 +927,7 @@ export class DisciplineDetail {
         // The new column is now backed by a grade.
         if (saved && column.kind === 'work' && period != null) {
           this.newColumns.update((columns) => new Map(columns).set(
-            period, (columns.get(period) ?? []).filter((name) => this.columnKey(name) !== column.key),
+            period, (columns.get(period) ?? []).filter((created) => this.columnKey(created.label) !== column.key),
           ));
         }
         this.finalGradesRefreshPending = true;
@@ -548,6 +942,34 @@ export class DisciplineDetail {
         this.clearSaving(id, disciplineId);
       },
     }));
+  }
+
+  // ---------------------------------------------------------------- work settings
+
+  protected openConfig(column: GradebookColumn): void {
+    if (!column.composition) return;
+    this.cancelEdit();
+    this.configKey.set(column.key);
+  }
+
+  protected closeConfig(): void {
+    this.configKey.set(null);
+  }
+
+  /** The settings modal updated the column's grades: reload them and the final grades. */
+  protected onConfigApplied(disciplineId: number): void {
+    this.loadGradebook(disciplineId);
+  }
+
+  /** New settings for a column that has no grade yet: they only live on this page until its first grade. */
+  protected onConfigChanged({ config, formula }: WorkConfigChange): void {
+    const key = this.configKey();
+    const period = this.selectedPeriod();
+    this.configKey.set(null);
+    if (period == null) return;
+    this.newColumns.update((columns) => new Map(columns).set(period, (columns.get(period) ?? []).map(
+      (column) => (this.columnKey(column.label) === key ? { ...column, formula, composition: config } : column),
+    )));
   }
 
   // ---------------------------------------------------------------- actions
@@ -581,13 +1003,26 @@ export class DisciplineDetail {
   /** Adds an academic work column and starts filling it from the first student. */
   protected addColumn(): void {
     const period = this.selectedPeriod();
-    if (period == null || this.columnForm.invalid || this.columnIssue()) return;
-    const name = this.columnForm.getRawValue().name.trim();
-    this.newColumns.update((columns) => new Map(columns).set(period, [...(columns.get(period) ?? []), name]));
+    if (period == null || this.columnForm.invalid || this.columnIssue() || this.columnFormulaIssue()) return;
+    const raw = this.columnForm.getRawValue();
+    const name = raw.name.trim();
+    const formula = raw.formula.trim() || null;
+    const composition = raw.entry === 'composite' ? readWorkConfig(raw.work) : null;
+    this.newColumns.update((columns) => new Map(columns).set(
+      period, [...(columns.get(period) ?? []), { label: name, formula, composition }],
+    ));
     this.closeAction();
 
     const first = this.gradebook().rows[0];
-    if (first) this.startEdit(first, { key: this.columnKey(name), label: name, kind: 'work' });
+    if (first) {
+      this.startEdit(first, {
+        key: this.columnKey(name),
+        label: name,
+        kind: 'work',
+        ...(formula ? { formula } : {}),
+        ...(composition ? { composition } : {}),
+      });
+    }
   }
 
   protected selectCsv(files: File[]): void {
@@ -655,6 +1090,15 @@ export class DisciplineDetail {
 
   // ---------------------------------------------------------------- helpers
 
+  /** Local preview of a formula's result; null when it can't be evaluated (the API reports why). */
+  private previewPoints(formula: string, grade: number): number | null {
+    try {
+      return evaluateFormula(formula, this.formulaVariables(grade));
+    } catch {
+      return null;
+    }
+  }
+
   private examContribution(score: number): number {
     return score * this.examMax() / GRADE_SCALE;
   }
@@ -668,9 +1112,9 @@ export class DisciplineDetail {
     return rows[rows.findIndex((candidate) => candidate.studentId === row.studentId) + 1] ?? null;
   }
 
-  private moveEditor(row: GradebookRow | null, column: GradebookColumn): void {
+  private moveEditor(row: GradebookRow | null, column: GradebookColumn, part?: CompositePart): void {
     if (row && this.canEdit(row, column)) {
-      this.startEdit(row, column);
+      this.startEdit(row, column, part);
     } else {
       this.cancelEdit();
     }

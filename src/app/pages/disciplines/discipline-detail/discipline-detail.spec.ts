@@ -57,6 +57,20 @@ describe('DisciplineDetail', () => {
     };
   }
 
+  /** An ASSIGNMENT with a formula; weightedGrade is the formula's result, as the API returns it. */
+  function formulaWork(
+    id: number,
+    value: number,
+    description: string,
+    weightedGrade: number,
+    formula = 'grade / 10 * 2',
+    studentId = 11,
+    studentName = 'Ana',
+    period = 1,
+  ) {
+    return { ...grade(id, value, description, studentId, studentName, 'ASSIGNMENT', period, weightedGrade), formula };
+  }
+
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [DisciplineDetail],
@@ -131,6 +145,16 @@ describe('DisciplineDetail', () => {
     return Array.from(page.querySelectorAll('thead th')).map((th) => th.childNodes[0]?.textContent?.trim());
   }
 
+  /** Message under the cell being edited, if any. */
+  function cellIssue(): string | null {
+    return page.querySelector('td [role="alert"]')?.textContent?.trim() ?? null;
+  }
+
+  /** Text next to the cell editor, where the "Valor" preview shows. */
+  function editorText(): string {
+    return cellInput()!.parentElement!.textContent ?? '';
+  }
+
   function rowTexts(): (string | undefined)[][] {
     return Array.from(page.querySelectorAll('tbody tr')).map((tr) =>
       Array.from(tr.querySelectorAll<HTMLElement>('th, td')).map((cell) =>
@@ -174,9 +198,9 @@ describe('DisciplineDetail', () => {
     // The exam cell shows the raw score and the API's weighted contribution.
     expect(headers()).toEqual(['Estudante', 'Prova', 'Seminário', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '7.50 Valor: 3.0', '2.50', '2.50', '5.5'],
-      ['Bruno RA 002', '10.00 Valor: 4.0', '—', '0.00', '4.0'],
-      ['Carla RA 003', '—', '—', '0.00', '0.0'],
+      ['Ana RA 001', '7.50 Valor: 3.0', '2.50', '2.50', '5.5 EXAME'],
+      ['Bruno RA 002', '10.00 Valor: 4.0', '—', '0.00', '4.0 EXAME'],
+      ['Carla RA 003', '—', '—', '0.00', '0.0 REPROVADO'],
     ]);
   });
 
@@ -189,9 +213,9 @@ describe('DisciplineDetail', () => {
 
     expect(headers()).toEqual(['Estudante', 'Prova', 'Prova', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '7.50 Valor: 3.0', '—', '0.00', '3.0'],
-      ['Bruno RA 002', '—', '1.00', '1.00', '1.0'],
-      ['Carla RA 003', '5.00 Valor: 2.0', '—', '0.00', '2.0'],
+      ['Ana RA 001', '7.50 Valor: 3.0', '—', '0.00', '3.0 REPROVADO'],
+      ['Bruno RA 002', '—', '1.00', '1.00', '1.0 REPROVADO'],
+      ['Carla RA 003', '5.00 Valor: 2.0', '—', '0.00', '2.0 REPROVADO'],
     ]);
   });
 
@@ -199,9 +223,16 @@ describe('DisciplineDetail', () => {
     load([ana, bruno]);
     expect(headers()).toEqual(['Estudante', 'Prova', 'Trabalhos', 'Total']);
     expect(rowTexts()).toEqual([
-      ['Ana RA 001', '—', '0.00', '0.0'],
-      ['Bruno RA 002', '—', '0.00', '0.0'],
+      ['Ana RA 001', '—', '0.00', '0.0 REPROVADO'],
+      ['Bruno RA 002', '—', '0.00', '0.0 REPROVADO'],
     ]);
+  });
+
+  it('labels the period total as APROVADO from 7, EXAME from 3.9 and REPROVADO below', () => {
+    const result = (studentId: number, finalGrade: number) =>
+      ({ studentId, periods: [{ period: 1, finalGrade }], average: finalGrade, recoveryRequired: false, recoveryGrade: null, finalGrade });
+    load([ana, bruno, carla], [], caps, [result(11, 7), result(12, 3.9), result(13, 3.8)]);
+    expect(rowTexts().map((row) => row.at(-1))).toEqual(['7.0 APROVADO', '3.9 EXAME', '3.8 REPROVADO']);
   });
 
   it('offers a retry when students or grades fail to load', () => {
@@ -231,7 +262,7 @@ describe('DisciplineDetail', () => {
     fixture.detectChanges();
     press('Escape');
     expect(cellInput()).toBeNull();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '0.00 Valor: 0.0', '0.00', '0.0']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '0.00 Valor: 0.0', '0.00', '0.0 REPROVADO']);
   });
 
   it('accepts a decimal comma', () => {
@@ -256,7 +287,7 @@ describe('DisciplineDetail', () => {
     create.flush(grade(20, 8.01, 'Prova', 11, 'Ana', 'EXAM', 1, 4.9));
     http.expectOne(finalGradesUrl).flush([]);
     fixture.detectChanges();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '8.01 Valor: 4.9', '2.00', '2.00', '6.9']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '8.01 Valor: 4.9', '2.00', '2.00', '6.9 EXAME']);
   });
 
   it('takes exam scores from 0 to 10', () => {
@@ -317,7 +348,522 @@ describe('DisciplineDetail', () => {
     create.flush(grade(2, 1, 'Relatório'));
     http.expectOne(finalGradesUrl).flush([]);
     fixture.detectChanges();
-    expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '5.00', '1.00', '6.00', '6.0']);
+    expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '5.00', '1.00', '6.00', '6.0 EXAME']);
+  });
+
+  describe('academic work formulas', () => {
+    it('counts a work with a formula by its weightedGrade and one without by the value typed', () => {
+      // Without a formula weightedGrade is rounded up (0.25 → 0.3), so the value typed is what counts.
+      load([ana], [
+        grade(1, 0.25, 'Seminário', 11, 'Ana', 'ASSIGNMENT', 1, 0.3),
+        formulaWork(2, 8, 'Relatório', 1.6),
+      ]);
+      expect(headers()).toEqual(['Estudante', 'Prova', 'Seminário', 'Relatório', 'Trabalhos', 'Total']);
+      expect(page.querySelector('thead')?.textContent).toContain('Trabalho · grade / 10 * 2');
+      expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '0.25', '8.00 Valor: 1.6', '1.85', '1.9 REPROVADO']);
+    });
+
+    it('uses the formula results to work out the points still available for other works', () => {
+      load([ana], [grade(1, 2, 'Seminário'), formulaWork(2, 8, 'Relatório', 1.6)]);
+      // Works limit 6 minus the 1.6 points of Relatório.
+      fillCell('Ana', 'Seminário', '4.5');
+      expect(cellIssue()).toContain('Disponível: 4.40');
+      http.expectNone({ method: 'PATCH', url: '/api/grades/1' });
+
+      type('td input', '4.4');
+      expect(cellIssue()).toBeNull();
+      press('Enter');
+      const update = http.expectOne({ method: 'PATCH', url: '/api/grades/1' });
+      expect(update.request.body).toEqual({ grade: 4.4 });
+      update.flush(grade(1, 4.4, 'Seminário'));
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '4.40', '8.00 Valor: 1.6', '6.00', '6.0 EXAME']);
+    });
+
+    it('takes the value typed from 0 to 10 and previews its result while editing', () => {
+      load([ana], [formulaWork(2, 8, 'Relatório', 1.6)]);
+      clickButton('Editar nota de Ana em Relatório');
+      expect(cellInput()!.placeholder).toBe('até 10.00');
+
+      type('td input', '9');
+      expect(cellIssue()).toBeNull();
+      expect(editorText()).toContain('Valor: 1.8');
+
+      type('td input', '10.5');
+      expect(cellIssue()).toContain('A nota vai de 0 a 10.00');
+      expect(editorText()).not.toContain('Valor');
+      press('Escape');
+    });
+
+    it('keeps the formula when the value of a work changes', () => {
+      load([ana], [formulaWork(2, 8, 'Relatório', 1.6)]);
+      fillCell('Ana', 'Relatório', '9');
+
+      const update = http.expectOne({ method: 'PATCH', url: '/api/grades/2' });
+      expect(update.request.body).toEqual({ grade: 9 });
+      update.flush(formulaWork(2, 9, 'Relatório', 1.8));
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '9.00 Valor: 1.8', '1.80', '1.8 REPROVADO']);
+    });
+
+    it('rejects a value whose formula result exceeds the points still available', () => {
+      load([ana], [grade(1, 5, 'Seminário'), formulaWork(2, 2, 'Relatório', 0.6, 'grade * 0.3')]);
+      // 1 point left: 4 × 0.3 = 1.2 does not fit, 3 × 0.3 = 0.9 does.
+      fillCell('Ana', 'Relatório', '4');
+      expect(cellIssue()).toContain('Pela fórmula, essa nota vale 1.20');
+      expect(cellIssue()).toContain('Disponível: 1.00');
+      http.expectNone({ method: 'PATCH', url: '/api/grades/2' });
+
+      type('td input', '3');
+      expect(cellIssue()).toBeNull();
+      expect(editorText()).toContain('Valor: 0.9');
+      press('Escape');
+    });
+
+    it('rejects a value whose formula result is negative', () => {
+      load([ana], [formulaWork(2, 8, 'Relatório', 3, 'grade - 5')]);
+      fillCell('Ana', 'Relatório', '4');
+      expect(cellIssue()).toBe('Pela fórmula, essa nota vale menos que 0.');
+      http.expectNone({ method: 'PATCH', url: '/api/grades/2' });
+      press('Escape');
+    });
+
+    it('evaluates formulas with the limits of the selected period', () => {
+      const formula = 'grade / 10 * academicWorksGrade';
+      load([ana], [
+        formulaWork(2, 5, 'Relatório', 3, formula),
+        formulaWork(3, 5, 'Relatório', 2, formula, 11, 'Ana', 2),
+      ]);
+      // Period 1: academicWorksGrade 6.
+      clickButton('Editar nota de Ana em Relatório');
+      type('td input', '10');
+      expect(editorText()).toContain('Valor: 6.0');
+      press('Escape');
+
+      // Period 2: academicWorksGrade 4.
+      clickButton('2º Bimestre');
+      clickButton('Editar nota de Ana em Relatório');
+      type('td input', '10');
+      expect(editorText()).toContain('Valor: 4.0');
+      press('Escape');
+    });
+
+    it('sends the column formula when creating the grade of another student', () => {
+      load([ana, bruno], [formulaWork(2, 8, 'Relatório', 1.6)]);
+      clickButton('Editar nota de Bruno em Relatório');
+      type('td input', '5');
+      expect(editorText()).toContain('Valor: 1.0');
+      press('Enter');
+
+      const create = http.expectOne({ method: 'POST', url: '/api/grades' });
+      expect(create.request.body).toEqual({
+        disciplineId: 7,
+        studentId: 12,
+        period: 1,
+        grade: 5,
+        type: 'ASSIGNMENT',
+        description: 'Relatório',
+        formula: 'grade / 10 * 2',
+      });
+      create.flush(formulaWork(3, 5, 'Relatório', 1, 'grade / 10 * 2', 12, 'Bruno'));
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(rowTexts()[1]).toEqual(['Bruno RA 002', '—', '5.00 Valor: 1.0', '1.00', '1.0 REPROVADO']);
+    });
+
+    it('creates a work column with a formula, checked as it is typed', () => {
+      load([ana]);
+      clickButton('Nova coluna de trabalho');
+      expect(page.querySelector('#column-formula-help')?.textContent)
+        .toContain('academicWorksGrade = 6.00');
+      type('input[formControlName="name"]', 'Relatório');
+
+      type('input[formControlName="formula"]', 'nota / 10');
+      expect(page.querySelector('#discipline-action')?.textContent)
+        .toContain("Fórmula inválida. Invalid formula: Unknown variable 'nota'");
+      expect(findButton('Criar coluna')!.disabled).toBeTrue();
+
+      type('input[formControlName="formula"]', 'grade / (examGrade - 4)');
+      expect(page.querySelector('#discipline-action')?.textContent).toContain('Formula divides by zero');
+      expect(findButton('Criar coluna')!.disabled).toBeTrue();
+
+      type('input[formControlName="formula"]', ' grade / 10 * 2 ');
+      expect(findButton('Criar coluna')!.disabled).toBeFalse();
+      clickButton('Criar coluna');
+
+      expect(page.querySelector('thead')?.textContent).toContain('Trabalho · grade / 10 * 2');
+      expect(cellInput()?.getAttribute('aria-label')).toBe('Nota de Ana em Relatório');
+      type('td input', '8');
+      expect(editorText()).toContain('Valor: 1.6');
+      press('Enter');
+
+      const create = http.expectOne({ method: 'POST', url: '/api/grades' });
+      expect(create.request.body).toEqual({
+        disciplineId: 7,
+        studentId: 11,
+        period: 1,
+        grade: 8,
+        type: 'ASSIGNMENT',
+        description: 'Relatório',
+        formula: 'grade / 10 * 2',
+      });
+      create.flush(formulaWork(2, 8, 'Relatório', 1.6));
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '8.00 Valor: 1.6', '1.60', '1.6 REPROVADO']);
+    });
+
+    it('shows the reason the API gives for rejecting a work with a formula', () => {
+      load([ana], [formulaWork(2, 8, 'Relatório', 1.6)]);
+      fillCell('Ana', 'Relatório', '9');
+      const message = 'Grade exceeds the period limit: academic works of period 1 would total 6.2 '
+        + 'but academicWorksGrade is 6.00; at most 0.40 points still fit';
+      http.expectOne({ method: 'PATCH', url: '/api/grades/2' }).flush(
+        { status: 422, message },
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
+      fixture.detectChanges();
+      expect(page.querySelector('#cell-error')?.textContent)
+        .toContain(`Não foi possível salvar a nota de Ana em "Relatório". ${message}`);
+      expect(rowTexts()[0][2]).toBe('8.00 Valor: 1.6');
+    });
+  });
+
+  describe('composite works', () => {
+    const workFormula = 'grade / 10 * academicWorksGrade';
+    const config = {
+      writtenWeight: 0.6,
+      presentationWeight: 0.4,
+      requirementMode: 'WRITTEN_REQUIRED_ONLY',
+      missingPartPolicy: 'REDISTRIBUTE_TO_PRESENT',
+      zeroCountsAsMissing: false,
+    };
+
+    /**
+     * A "Seminário" with a written part and a presentation, as the API returns it: grade is the score
+     * calculated from both, weightedGrade the formula's result with academicWorksGrade 6.
+     */
+    function compositeWork(
+      id: number,
+      written: number | null,
+      presentation: number | null,
+      workConfig: object,
+      value: number,
+      outcome = 'WEIGHTED',
+      studentId = 11,
+      studentName = 'Ana',
+    ) {
+      const settings = { ...config, ...workConfig };
+      const effective = outcome.startsWith('ZEROED')
+        ? [0, 0]
+        : outcome === 'OPTIONAL_MISSING_REDISTRIBUTED'
+          ? (written === null ? [0, 1] : [1, 0])
+          : [settings.writtenWeight, settings.presentationWeight];
+      return {
+        ...formulaWork(id, value, 'Seminário', Math.ceil(value * 6 - 1e-9) / 10, workFormula, studentId, studentName),
+        composition: {
+          writtenScore: written,
+          presentationScore: presentation,
+          ...settings,
+          outcome,
+          effectiveWrittenWeight: effective[0],
+          effectivePresentationWeight: effective[1],
+          weightsNormalized: false,
+          reason: 'Weighted average of the written part and the presentation',
+        },
+      };
+    }
+
+    /** The body the page sends: the column's settings plus both scores. */
+    const composition = (writtenScore: number | null, presentationScore: number | null, settings: object = config) =>
+      ({ writtenScore, presentationScore, ...settings });
+
+    function part(name: 'Escrita' | 'Apresentação', student = 'Ana'): HTMLInputElement | null {
+      return page.querySelector<HTMLInputElement>(`input[aria-label="${name} de ${student} em Seminário"]`);
+    }
+
+    function typeIn(input: HTMLInputElement, value: string): void {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
+    function pressIn(input: HTMLInputElement, key: string): void {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      fixture.detectChanges();
+    }
+
+    function select(selector: string, value: string): void {
+      const element = page.querySelector<HTMLSelectElement>(selector)!;
+      element.value = value;
+      element.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
+    /** Text of the parts of an element, one space apart. */
+    function text(node: Node | null): string {
+      if (!node) return '';
+      const parts = node instanceof Element
+        ? Array.from(node.childNodes).map((child) => text(child))
+        : node.nodeType === Node.TEXT_NODE ? [node.textContent ?? ''] : [];
+      return parts.join(' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function preview(): string {
+      return text(page.querySelector('#composite-preview'));
+    }
+
+    it('shows the written part, the presentation and the grade in sub-columns', () => {
+      load([ana, bruno], [
+        compositeWork(1, 8, null, config, 8, 'OPTIONAL_MISSING_REDISTRIBUTED'),
+        compositeWork(2, null, 9, config, 0, 'ZEROED_REQUIRED_MISSING', 12, 'Bruno'),
+      ]);
+
+      expect(headers()).toEqual(['Estudante', 'Prova', 'Seminário', 'Trabalhos', 'Total', 'Escrita', 'Apresentação', 'Nota']);
+      expect(page.querySelector('thead th[colspan="3"]')).not.toBeNull();
+      expect(page.querySelector('thead th')!.getAttribute('rowspan')).toBe('2');
+      const settings = findButton('Configurar Seminário')!;
+      expect(settings.title).toBe('Escrita 60% · Apresentação 40% · Escrita obrigatória · Redistribui · fórmula');
+
+      expect(rowTexts()).toEqual([
+        ['Ana RA 001', '—', '8.00', '—', '8.00 Valor: 4.8 peso redistribuído', '4.80', '4.8 EXAME'],
+        ['Bruno RA 002', '—', '—', '9.00', '0.00 Valor: 0.0 zerada', '0.00', '0.0 REPROVADO'],
+      ]);
+      // "—" (not done) is not "0.00", and says which part is missing.
+      expect(findButton('Editar apresentação de Ana em Seminário')!.querySelector('[title]')?.getAttribute('title')).toBe('Não apresentada');
+      expect(findButton('Editar escrita de Bruno em Seminário')!.querySelector('[title]')?.getAttribute('title')).toBe('Não entregue');
+
+      const zeroed = Array.from(page.querySelectorAll<HTMLElement>('tbody span[title]'))
+        .find((badge) => badge.textContent?.trim() === 'zerada')!;
+      expect(zeroed.className).toContain('bg-red-100');
+      expect(zeroed.title).toBe('Zerada: etapa obrigatória não realizada. Pesos efetivos: escrita 0% · apresentação 0%');
+      expect(page.querySelector('thead')?.textContent).not.toContain('Configuração diferente entre alunos');
+    });
+
+    it('warns when the grades of a column have different settings', () => {
+      load([ana, bruno], [
+        compositeWork(1, 8, 6, config, 7.2),
+        compositeWork(2, 8, 6, { writtenWeight: 0.5, presentationWeight: 0.5 }, 7, 'WEIGHTED', 12, 'Bruno'),
+      ]);
+      expect(page.querySelector('thead')?.textContent).toContain('Configuração diferente entre alunos');
+      // The column takes the settings of its most recent grade.
+      expect(findButton('Configurar Seminário')!.title).toContain('Escrita 50% · Apresentação 50%');
+    });
+
+    it('opens both parts on click and previews the grade while typing', () => {
+      load([ana], [compositeWork(1, 8, null, config, 8, 'OPTIONAL_MISSING_REDISTRIBUTED')]);
+      clickButton('Editar apresentação de Ana em Seminário');
+
+      expect(part('Escrita')!.value).toBe('8');
+      expect(part('Apresentação')!.value).toBe('');
+      expect(part('Apresentação')!.placeholder).toBe('não apresentada');
+      expect(part('Escrita')!.placeholder).toBe('não entregue');
+      expect(preview()).toBe('8.00 Valor: 4.8 Etapa opcional não realizada (peso redistribuído)');
+
+      typeIn(part('Apresentação')!, '6');
+      expect(preview()).toBe('7.20 Valor: 4.4 Média ponderada');
+
+      typeIn(part('Escrita')!, '');
+      expect(preview()).toBe('0.00 Valor: 0.0 Zerada: etapa obrigatória não realizada');
+
+      typeIn(part('Escrita')!, '10,5');
+      expect(cellIssue()).toBe('A nota da escrita vai de 0 a 10.');
+      pressIn(part('Escrita')!, 'Enter');
+      http.expectNone({ method: 'PATCH', url: '/api/grades/1' });
+
+      pressIn(part('Escrita')!, 'Escape');
+      expect(part('Escrita')).toBeNull();
+    });
+
+    it('checks the calculated grade against the points still available', () => {
+      load([ana], [grade(1, 5, 'Relatório'), compositeWork(2, 8, null, config, 8, 'OPTIONAL_MISSING_REDISTRIBUTED')]);
+      clickButton('Editar nota de Ana em Seminário');
+      // Works limit 6 minus the 5 points of Relatório: 8 → 4.8 points don't fit, 1 → 0.6 does.
+      typeIn(part('Escrita')!, '8');
+      expect(cellIssue()).toContain('Pela fórmula, a nota 8.00 vale 4.80');
+      expect(cellIssue()).toContain('Disponível: 1.00');
+      typeIn(part('Escrita')!, '1');
+      expect(cellIssue()).toBeNull();
+      pressIn(part('Escrita')!, 'Escape');
+    });
+
+    it('updates an existing grade with its whole composition', () => {
+      load([ana], [compositeWork(1, 8, null, config, 8, 'OPTIONAL_MISSING_REDISTRIBUTED')]);
+      clickButton('Editar apresentação de Ana em Seminário');
+      typeIn(part('Apresentação')!, '6');
+      pressIn(part('Apresentação')!, 'Enter');
+
+      const update = http.expectOne({ method: 'PATCH', url: '/api/grades/1' });
+      expect(update.request.body).toEqual({ composition: composition(8, 6) });
+      update.flush(compositeWork(1, 8, 6, config, 7.2));
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '8.00', '6.00', '7.20 Valor: 4.4', '4.40', '4.4 EXAME']);
+    });
+
+    it('creates a new grade with the composition and the column formula, never a grade', () => {
+      load([ana, bruno], [compositeWork(1, 8, 6, config, 7.2)]);
+      clickButton('Editar escrita de Bruno em Seminário');
+      typeIn(part('Escrita', 'Bruno')!, '7,5');
+      pressIn(part('Escrita', 'Bruno')!, 'Enter');
+
+      const create = http.expectOne({ method: 'POST', url: '/api/grades' });
+      expect(create.request.body).toEqual({
+        disciplineId: 7,
+        studentId: 12,
+        period: 1,
+        type: 'ASSIGNMENT',
+        description: 'Seminário',
+        formula: workFormula,
+        composition: composition(7.5, null),
+      });
+      expect(create.request.body.grade).toBeUndefined();
+      create.flush(compositeWork(2, 7.5, null, config, 7.5, 'OPTIONAL_MISSING_REDISTRIBUTED', 12, 'Bruno'));
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(rowTexts()[1]).toEqual(['Bruno RA 002', '—', '7.50', '—', '7.50 Valor: 4.5 peso redistribuído', '4.50', '4.5 EXAME']);
+    });
+
+    it('deletes the grade when both parts are cleared, and sends nothing for an empty new one', () => {
+      load([ana, bruno], [compositeWork(1, 8, 6, config, 7.2)]);
+      clickButton('Editar escrita de Bruno em Seminário');
+      pressIn(part('Escrita', 'Bruno')!, 'Enter');
+      http.expectNone({ method: 'POST', url: '/api/grades' });
+
+      clickButton('Editar escrita de Ana em Seminário');
+      typeIn(part('Escrita')!, '');
+      typeIn(part('Apresentação')!, '');
+      expect(preview()).toBe('Sem as duas etapas: a nota será apagada');
+      pressIn(part('Escrita')!, 'Enter');
+      http.expectOne({ method: 'DELETE', url: '/api/grades/1' }).flush(null);
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(headers()).not.toContain('Seminário');
+    });
+
+    it('shows the reason the API gives for rejecting a composite grade', () => {
+      load([ana], [compositeWork(1, 8, null, config, 8, 'OPTIONAL_MISSING_REDISTRIBUTED')]);
+      clickButton('Editar escrita de Ana em Seminário');
+      typeIn(part('Escrita')!, '9');
+      pressIn(part('Escrita')!, 'Enter');
+      const message = 'missingPartPolicy does not apply to BOTH_REQUIRED';
+      http.expectOne({ method: 'PATCH', url: '/api/grades/1' }).flush(
+        { status: 422, message },
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
+      fixture.detectChanges();
+      expect(page.querySelector('#cell-error')?.textContent)
+        .toContain(`Não foi possível salvar a nota de Ana em "Seminário". ${message}`);
+      expect(rowTexts()[0][2]).toBe('8.00');
+    });
+
+    it('creates a written + presentation column with a suggested formula', () => {
+      load([ana]);
+      clickButton('Nova coluna de trabalho');
+      type('input[formControlName="name"]', 'Seminário');
+      expect(page.querySelector('input[formControlName="writtenWeight"]')).toBeNull();
+
+      page.querySelector<HTMLInputElement>('input[value="composite"]')!.click();
+      fixture.detectChanges();
+      expect(page.querySelector<HTMLInputElement>('input[formControlName="formula"]')!.value).toBe(workFormula);
+      expect(page.querySelector<HTMLInputElement>('input[formControlName="writtenWeight"]')!.value).toBe('0.6');
+      expect(page.querySelector('select[formControlName="missingPartPolicy"]')).not.toBeNull();
+      expect(page.querySelector('#discipline-action')?.textContent).toContain('Pesos normalizados: 60% (escrita) / 40% (apresentação)');
+
+      type('input[formControlName="writtenWeight"]', '3');
+      type('input[formControlName="presentationWeight"]', '2');
+      expect(page.querySelector('#discipline-action')?.textContent).toContain('Pesos normalizados: 60% (escrita) / 40% (apresentação)');
+      type('input[formControlName="writtenWeight"]', '0');
+      type('input[formControlName="presentationWeight"]', '0');
+      expect(page.querySelector('#discipline-action')?.textContent).toContain('não podem ser os dois 0');
+      expect(findButton('Criar coluna')!.disabled).toBeTrue();
+
+      type('input[formControlName="writtenWeight"]', '0,7');
+      type('input[formControlName="presentationWeight"]', '0,3');
+      select('select[formControlName="requirementMode"]', 'BOTH_REQUIRED');
+      expect(page.querySelector('select[formControlName="missingPartPolicy"]')).toBeNull();
+      expect(findButton('Criar coluna')!.disabled).toBeFalse();
+      clickButton('Criar coluna');
+
+      expect(headers()).toEqual(['Estudante', 'Prova', 'Seminário', 'Trabalhos', 'Total', 'Escrita', 'Apresentação', 'Nota']);
+      typeIn(part('Escrita')!, '8');
+      typeIn(part('Apresentação')!, '6');
+      expect(preview()).toBe('7.40 Valor: 4.5 Média ponderada');
+      pressIn(part('Apresentação')!, 'Enter');
+
+      const create = http.expectOne({ method: 'POST', url: '/api/grades' });
+      const both = { writtenWeight: 0.7, presentationWeight: 0.3, requirementMode: 'BOTH_REQUIRED', zeroCountsAsMissing: false };
+      expect(create.request.body).toEqual({
+        disciplineId: 7,
+        studentId: 11,
+        period: 1,
+        type: 'ASSIGNMENT',
+        description: 'Seminário',
+        formula: workFormula,
+        composition: composition(8, 6, both),
+      });
+      create.flush(compositeWork(2, 8, 6, { ...both, missingPartPolicy: null }, 7.4));
+      http.expectOne(finalGradesUrl).flush([]);
+      fixture.detectChanges();
+      expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '8.00', '6.00', '7.40 Valor: 4.5', '4.50', '4.5 EXAME']);
+    });
+
+    it('drops the suggested formula when going back to a single grade', () => {
+      load([ana]);
+      clickButton('Nova coluna de trabalho');
+      page.querySelector<HTMLInputElement>('input[value="composite"]')!.click();
+      fixture.detectChanges();
+      page.querySelector<HTMLInputElement>('input[value="single"]')!.click();
+      fixture.detectChanges();
+      expect(page.querySelector<HTMLInputElement>('input[formControlName="formula"]')!.value).toBe('');
+      expect(page.querySelector('input[formControlName="writtenWeight"]')).toBeNull();
+    });
+
+    it('updates the settings of every grade one at a time and reports the refusals', () => {
+      const grades = [
+        compositeWork(1, 8, null, config, 8, 'OPTIONAL_MISSING_REDISTRIBUTED'),
+        compositeWork(2, 7, 9, config, 7.8, 'WEIGHTED', 12, 'Bruno'),
+      ];
+      load([ana, bruno], grades);
+      clickButton('Configurar Seminário');
+      const dialog = page.querySelector('app-work-config-modal dialog')!;
+      expect(dialog.querySelector<HTMLInputElement>('input[formControlName="formula"]')!.value).toBe(workFormula);
+
+      select('app-work-config-modal select[formControlName="missingPartPolicy"]', 'FIXED_WEIGHT');
+      const previewRows = Array.from(dialog.querySelectorAll('#work-config-preview tbody tr')).map(text);
+      expect(previewRows[0]).toContain('Ana 8.00 — 8.00 → 4.80');
+      expect(previewRows[0]).toContain('Etapa opcional não realizada (conta 0 no peso)');
+      expect(previewRows[1]).toContain('Bruno 7.00 9.00 7.80 → 7.80');
+      expect(dialog.textContent).toContain('Notas recusadas mantêm a configuração anterior');
+
+      clickButton('Atualizar 2 nota(s)');
+      const fixed = { ...config, missingPartPolicy: 'FIXED_WEIGHT' };
+      const first = http.expectOne({ method: 'PATCH', url: '/api/grades/1' });
+      expect(first.request.body).toEqual({ composition: composition(8, null, fixed) });
+      // The second request waits for the first one.
+      http.expectNone({ method: 'PATCH', url: '/api/grades/2' });
+      fixture.detectChanges();
+      expect(dialog.querySelector('#work-config-progress')?.textContent).toContain('Atualizando 1/2…');
+      expect(findButton('Atualizando…')!.disabled).toBeTrue();
+
+      first.flush(compositeWork(1, 8, null, fixed, 4.8, 'OPTIONAL_MISSING_FIXED_WEIGHT'));
+      const second = http.expectOne({ method: 'PATCH', url: '/api/grades/2' });
+      expect(second.request.body).toEqual({ composition: composition(7, 9, fixed) });
+      const message = 'Grade exceeds the period limit';
+      second.flush({ status: 422, message }, { status: 422, statusText: 'Unprocessable Entity' });
+
+      // Then the page reloads the grades and the final grades.
+      flushGradebook([ana, bruno], [compositeWork(1, 8, null, fixed, 4.8, 'OPTIONAL_MISSING_FIXED_WEIGHT'), grades[1]]);
+      const summary = dialog.querySelector('#work-config-summary')?.textContent?.replace(/\s+/g, ' ');
+      expect(summary).toContain('1 de 2 atualizadas.');
+      expect(summary).toContain(`Bruno: ${message}`);
+      expect(rowTexts()[0]).toEqual(['Ana RA 001', '—', '8.00', '—', '4.80 Valor: 2.9 conta 0 no peso', '2.90', '2.9 REPROVADO']);
+
+      clickButton('Fechar');
+      expect(page.querySelector('app-work-config-modal')).toBeNull();
+    });
   });
 
   it('rejects reserved or repeated column names', () => {
@@ -337,7 +883,7 @@ describe('DisciplineDetail', () => {
     const anaResult = { studentId: 11, periods: [{ period: 1, finalGrade: 6 }], average: 6, recoveryRequired: true, recoveryGrade: null, finalGrade: 6 };
     const brunoResult = { studentId: 12, periods: [{ period: 1, finalGrade: 8 }], average: 8, recoveryRequired: false, recoveryGrade: null, finalGrade: 8 };
     load([ana, bruno], [], caps, [anaResult, brunoResult]);
-    expect(rowTexts()[0].at(-1)).toBe('6.0');
+    expect(rowTexts()[0].at(-1)).toBe('6.0 EXAME');
     clickButton('Recuperação e nota final');
     expect(headers()).toEqual(['Estudante', 'Recuperação', 'Média dos períodos', 'Nota final']);
     expect(findButton('Editar nota de Bruno em Recuperação')!.disabled).toBeTrue();
@@ -479,7 +1025,7 @@ describe('DisciplineDetail', () => {
     expect(page.querySelector('#discipline-action')?.textContent).toContain('1 estudante(s) cadastrado(s)');
     expect(page.querySelector<HTMLInputElement>('input[formControlName="name"]')!.value).toBe('');
     expect(findButton('Cadastrar estudante')!.disabled).toBeTrue();
-    expect(rowTexts()).toEqual([['Ana RA 001', '—', '0.00', '0.0']]);
+    expect(rowTexts()).toEqual([['Ana RA 001', '—', '0.00', '0.0 REPROVADO']]);
   });
 
   it('retries a failed enrollment using the student already created', () => {

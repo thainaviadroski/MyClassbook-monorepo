@@ -133,14 +133,61 @@
                     class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950"
                   />
                 </label>
+                <fieldset class="sm:col-start-1">
+                  <legend class="mb-1 font-medium">Tipo de lançamento</legend>
+                  <div class="flex flex-wrap gap-x-5 gap-y-1">
+                    <label class="flex items-center gap-2">
+                      <input type="radio" formControlName="entry" value="single" class="size-4" />
+                      Nota única
+                    </label>
+                    <label class="flex items-center gap-2">
+                      <input type="radio" formControlName="entry" value="composite" class="size-4" />
+                      Escrita + apresentação
+                    </label>
+                  </div>
+                </fieldset>
+                @if (columnForm.controls.entry.value === 'composite') {
+                  <div class="rounded-md border border-slate-200 p-3 sm:col-start-1 dark:border-slate-800">
+                    <app-work-config-fields [form]="columnForm.controls.work" idPrefix="column-work" />
+                  </div>
+                }
+                <label class="flex flex-col gap-1 font-medium sm:col-start-1">
+                  <span>Fórmula <span class="font-normal text-slate-500 dark:text-slate-400">(opcional)</span></span>
+                  <input
+                    type="text"
+                    formControlName="formula"
+                    [maxlength]="formulaMaxLength"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Ex.: grade / 10 * 2"
+                    aria-describedby="column-formula-help"
+                    [attr.aria-invalid]="!!columnFormulaIssue()"
+                    class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono dark:border-slate-700 dark:bg-slate-950"
+                  />
+                </label>
+                <p id="column-formula-help" class="text-xs text-slate-500 sm:col-start-1 dark:text-slate-400">
+                  Converte a nota digitada (0 a 10) nos pontos do trabalho. Variáveis:
+                  <code>grade</code> = nota digitada ·
+                  <code>academicWorksGrade</code> = {{ worksMax() | number: '1.2-2' }} ·
+                  <code>examGrade</code> = {{ examMax() | number: '1.2-2' }} ·
+                  <code>finalGrade</code> = {{ maxTotal() | number: '1.2-2' }}.
+                  Operadores <code>+ - * /</code>, parênteses, <code>min(…)</code> e <code>max(…)</code>.
+                  Sem fórmula, a nota conta como pontos.
+                  @if (columnForm.controls.entry.value === 'composite') {
+                    Na escrita + apresentação, <code>grade</code> é a nota calculada das duas etapas (0 a 10).
+                  }
+                </p>
                 <button
                   type="submit"
-                  [disabled]="columnForm.invalid || !!columnIssue()"
+                  [disabled]="columnForm.invalid || !!columnIssue() || !!columnFormulaIssue()"
                   class="justify-self-start rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60"
                 >Criar coluna</button>
               </div>
               <div aria-live="polite">
                 @if (columnIssue(); as issue) {
+                  <p role="alert" class="mt-2 text-red-700 dark:text-red-300">{{ issue }}</p>
+                }
+                @if (columnFormulaIssue(); as issue) {
                   <p role="alert" class="mt-2 text-red-700 dark:text-red-300">{{ issue }}</p>
                 }
               </div>
@@ -273,38 +320,81 @@
       <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <table [attr.aria-busy]="loadingGradebook()" class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
           <thead class="bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:bg-slate-800/50 dark:text-slate-400">
+            @let headerRows = hasComposite() ? 2 : null;
             <tr>
-              <th scope="col" class="px-4 py-3">Estudante</th>
+              <th scope="col" [attr.rowspan]="headerRows" class="px-4 py-3">Estudante</th>
               @for (column of book.columns; track column.key) {
-                <th scope="col" class="px-4 py-3 whitespace-nowrap" [class]="column.kind === 'exam' ? 'bg-brand-50 dark:bg-brand-950/40' : ''">
+                @if (column.composition) {
+                  <th scope="colgroup" colspan="3" class="border-x border-slate-200 px-4 pt-3 pb-1 whitespace-nowrap dark:border-slate-700">
+                    {{ column.label || 'Sem descrição' }}
+                    <button
+                      type="button"
+                      (click)="openConfig(column)"
+                      [attr.aria-label]="'Configurar ' + (column.label || 'Sem descrição')"
+                      [title]="columnSummary(column)"
+                      class="ml-1 inline-flex rounded p-0.5 align-middle text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+                    ><svg lucideSettings2 class="size-4" aria-hidden="true"></svg></button>
+                    <span class="block font-normal tracking-normal normal-case" [title]="columnSummary(column)">
+                      Escrita + apresentação
+                      @if (column.formula) {
+                        · <code class="font-mono">{{ column.formula }}</code>
+                      }
+                    </span>
+                    @if (column.configMismatch) {
+                      <button
+                        type="button"
+                        (click)="openConfig(column)"
+                        title="Abrir a configuração para padronizar as notas da coluna"
+                        class="mt-1 block text-left font-normal tracking-normal text-amber-700 normal-case underline dark:text-amber-300"
+                      >Configuração diferente entre alunos</button>
+                    }
+                  </th>
+                } @else {
+                <th scope="col" [attr.rowspan]="headerRows" class="px-4 py-3 whitespace-nowrap" [class]="column.kind === 'exam' ? 'bg-brand-50 dark:bg-brand-950/40' : ''">
                   {{ column.label || 'Sem descrição' }}
                   <span class="block font-normal tracking-normal normal-case">
                     @switch (column.kind) {
                       @case ('exam') { nota 0 a 10 · × {{ examMax() | number: '1.2-2' }} / 10 }
                       @case ('recovery') { máx. {{ discipline.recoveryGrade | number: '1.2-2' }} }
-                      @default { Trabalho }
+                      @default {
+                        @if (column.formula) {
+                          <span [title]="'Fórmula: ' + column.formula">Trabalho · <code class="font-mono">{{ column.formula }}</code></span>
+                        } @else { Trabalho }
+                      }
                     }
                   </span>
                 </th>
+                }
               }
               @if (recovery) {
-                <th scope="col" class="px-4 py-3 whitespace-nowrap">Média dos períodos</th>
-                <th scope="col" class="px-4 py-3 whitespace-nowrap">Nota final</th>
+                <th scope="col" [attr.rowspan]="headerRows" class="px-4 py-3 whitespace-nowrap">Média dos períodos</th>
+                <th scope="col" [attr.rowspan]="headerRows" class="px-4 py-3 whitespace-nowrap">Nota final</th>
               } @else {
-              <th scope="col" class="px-4 py-3 whitespace-nowrap">
+              <th scope="col" [attr.rowspan]="headerRows" class="px-4 py-3 whitespace-nowrap">
                 Trabalhos
                 <span class="block font-normal tracking-normal normal-case">máx. {{ worksMax() | number: '1.2-2' }}</span>
               </th>
-              <th scope="col" class="px-4 py-3 whitespace-nowrap">
+              <th scope="col" [attr.rowspan]="headerRows" class="px-4 py-3 whitespace-nowrap">
                 Total
                 <span class="block font-normal tracking-normal normal-case">máx. {{ maxTotal() | number: '1.2-2' }}</span>
               </th>
               }
             </tr>
+            @if (hasComposite()) {
+              <tr>
+                @for (column of book.columns; track column.key) {
+                  @if (column.composition) {
+                    <th scope="col" class="border-l border-slate-200 px-4 pb-2 font-normal whitespace-nowrap normal-case dark:border-slate-700">Escrita</th>
+                    <th scope="col" class="px-4 pb-2 font-normal whitespace-nowrap normal-case">Apresentação</th>
+                    <th scope="col" class="border-r border-slate-200 px-4 pb-2 whitespace-nowrap normal-case dark:border-slate-700">Nota</th>
+                  }
+                }
+              </tr>
+            }
           </thead>
           <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
             @if (loadingGradebook()) {
-              <tr><td [attr.colspan]="book.columns.length + 3" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Carregando estudantes e notas…</td></tr>
+              <tr><td [attr.colspan]="columnCount()" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Carregando estudantes e notas…</td></tr>
             } @else {
               @for (row of book.rows; track row.studentId) {
                 <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
@@ -316,6 +406,130 @@
                   </th>
                   @for (column of book.columns; track column.key) {
                     @let grades = cellGrades(row, column);
+                    @if (column.composition) {
+                      @let composition = cellComposition(row, column);
+                      @let current = grades[0];
+                      @let label = column.label || 'Sem descrição';
+                      @if (isEditing(row, column) && compositeDraft(); as draft) {
+                        <td class="min-w-24 border-l border-slate-200 p-1 tabular-nums dark:border-slate-700">
+                          <input
+                            #writtenInput
+                            type="text"
+                            inputmode="decimal"
+                            autocomplete="off"
+                            [value]="draft.written"
+                            (input)="setCompositeDraft('written', $any($event.target).value)"
+                            (focus)="editingPart.set('written')"
+                            (keydown)="onCellKeydown($event)"
+                            (blur)="onCompositeBlur($event, row, column)"
+                            [attr.aria-label]="'Escrita de ' + row.studentName + ' em ' + label"
+                            [attr.aria-invalid]="!!compositeIssue()"
+                            [attr.aria-describedby]="compositeIssue() ? 'cell-issue' : null"
+                            placeholder="não entregue"
+                            class="w-full min-w-20 rounded border px-2 py-1.5 tabular-nums outline-none placeholder:text-slate-400 focus:ring-2 dark:bg-slate-950"
+                            [class]="compositeIssue() ? 'border-red-500 ring-red-300 dark:ring-red-800' : 'border-brand-500 ring-brand-200 dark:ring-brand-800'"
+                          />
+                        </td>
+                        <td class="min-w-24 p-1 tabular-nums">
+                          <input
+                            #presentationInput
+                            type="text"
+                            inputmode="decimal"
+                            autocomplete="off"
+                            [value]="draft.presentation"
+                            (input)="setCompositeDraft('presentation', $any($event.target).value)"
+                            (focus)="editingPart.set('presentation')"
+                            (keydown)="onCellKeydown($event)"
+                            (blur)="onCompositeBlur($event, row, column)"
+                            [attr.aria-label]="'Apresentação de ' + row.studentName + ' em ' + label"
+                            [attr.aria-invalid]="!!compositeIssue()"
+                            [attr.aria-describedby]="compositeIssue() ? 'cell-issue' : null"
+                            placeholder="não apresentada"
+                            class="w-full min-w-20 rounded border px-2 py-1.5 tabular-nums outline-none placeholder:text-slate-400 focus:ring-2 dark:bg-slate-950"
+                            [class]="compositeIssue() ? 'border-red-500 ring-red-300 dark:ring-red-800' : 'border-brand-500 ring-brand-200 dark:ring-brand-800'"
+                          />
+                        </td>
+                        <td class="min-w-32 border-r border-slate-200 px-3 py-1 tabular-nums dark:border-slate-700">
+                          <div id="composite-preview" aria-live="polite">
+                            @if (compositePreview(); as preview) {
+                              <span class="font-medium">{{ preview.score | number: '1.2-2' }}</span>
+                              @if (preview.weighted !== null) {
+                                <span class="ml-1 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400">Valor: {{ preview.weighted | number: '1.1-1' }}</span>
+                              }
+                              <span
+                                class="block text-xs whitespace-normal"
+                                [class]="preview.outcome === 'WEIGHTED' ? 'text-slate-500 dark:text-slate-400' : preview.zeroed ? 'text-red-700 dark:text-red-300' : 'text-amber-700 dark:text-amber-300'"
+                              >{{ preview.label }}</span>
+                            } @else if (!compositeIssue()) {
+                              <span class="text-xs text-slate-500 dark:text-slate-400">{{ current ? 'Sem as duas etapas: a nota será apagada' : '—' }}</span>
+                            }
+                          </div>
+                          @if (compositeIssue(); as issue) {
+                            <span id="cell-issue" role="alert" class="mt-1 block max-w-56 text-xs whitespace-normal text-red-700 dark:text-red-300">{{ issue }}</span>
+                          }
+                        </td>
+                      } @else {
+                        <td class="border-l border-slate-200 p-1 tabular-nums dark:border-slate-700">
+                          <button
+                            type="button"
+                            [disabled]="!canEdit(row, column) || isSaving(row, column)"
+                            [attr.aria-label]="'Editar escrita de ' + row.studentName + ' em ' + label"
+                            (click)="startEdit(row, column, 'written')"
+                            [class.opacity-60]="isSaving(row, column)"
+                            class="w-full rounded px-3 py-2 text-left whitespace-nowrap hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:hover:bg-transparent dark:hover:bg-white/10"
+                          >
+                            @if (composition && composition.writtenScore !== null) {
+                              {{ composition.writtenScore | number: '1.2-2' }}
+                            } @else {
+                              <span class="text-slate-400" [title]="composition ? 'Não entregue' : ''">—</span>
+                            }
+                          </button>
+                        </td>
+                        <td class="p-1 tabular-nums">
+                          <button
+                            type="button"
+                            [disabled]="!canEdit(row, column) || isSaving(row, column)"
+                            [attr.aria-label]="'Editar apresentação de ' + row.studentName + ' em ' + label"
+                            (click)="startEdit(row, column, 'presentation')"
+                            [class.opacity-60]="isSaving(row, column)"
+                            class="w-full rounded px-3 py-2 text-left whitespace-nowrap hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:hover:bg-transparent dark:hover:bg-white/10"
+                          >
+                            @if (composition && composition.presentationScore !== null) {
+                              {{ composition.presentationScore | number: '1.2-2' }}
+                            } @else {
+                              <span class="text-slate-400" [title]="composition ? 'Não apresentada' : ''">—</span>
+                            }
+                          </button>
+                        </td>
+                        <td class="border-r border-slate-200 p-1 tabular-nums dark:border-slate-700">
+                          <button
+                            type="button"
+                            [disabled]="!canEdit(row, column) || isSaving(row, column)"
+                            [attr.aria-label]="'Editar nota de ' + row.studentName + ' em ' + label"
+                            (click)="startEdit(row, column, 'grade')"
+                            [class.opacity-60]="isSaving(row, column)"
+                            class="w-full rounded px-3 py-2 text-left whitespace-nowrap hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:hover:bg-transparent dark:hover:bg-white/10"
+                          >
+                            @if (current) {
+                              <span class="font-medium" [title]="(current.created | date: 'short') ?? ''">{{ current.grade | number: '1.2-2' }}</span>@if (current.formula) {&ngsp;<span
+                                  class="ml-1 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400"
+                                  [title]="'Fórmula: ' + current.formula"
+                                >Valor: {{ current.weightedGrade | number: '1.1-1' }}</span>
+                              }@if (outcomeBadge(composition); as badge) {&ngsp;<span
+                                  class="ml-1 inline-flex rounded-full px-1.5 py-0.5 text-xs font-semibold"
+                                  [class]="badge.zeroed
+                                    ? 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
+                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'"
+                                  [title]="badge.title"
+                                >{{ badge.text }}</span>
+                              }
+                            } @else {
+                              <span class="text-slate-400">—</span>
+                            }
+                          </button>
+                        </td>
+                      }
+                    } @else {
                     <td class="min-w-28 p-1 tabular-nums" [class]="column.kind === 'exam' ? 'bg-brand-50/50 dark:bg-brand-950/20' : ''">
                       @if (isEditing(row, column)) {
                         <div class="flex items-center gap-2">
@@ -335,7 +549,7 @@
                           class="w-full min-w-16 flex-1 rounded border px-2 py-1.5 tabular-nums outline-none focus:ring-2 dark:bg-slate-950"
                           [class]="draftIssue() ? 'border-red-500 ring-red-300 dark:ring-red-800' : 'border-brand-500 ring-brand-200 dark:ring-brand-800'"
                         />
-                        @if (draftExamValue(); as value) {
+                        @if (draftValue(); as value) {
                           <span class="text-xs whitespace-nowrap text-slate-500 dark:text-slate-400" aria-live="polite">Valor: {{ value.weighted | number: '1.1-1' }}</span>
                         }
                         </div>
@@ -356,6 +570,10 @@
                                 class="ml-1 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400"
                                 [title]="(grade.grade | number: '1.2-2') + ' × ' + (examMax() | number: '1.2-2') + ' / 10'"
                               >Valor: {{ grade.weightedGrade | number: '1.1-1' }}</span>
+                            } @else if (grade.formula) {&ngsp;<span
+                                class="ml-1 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400"
+                                [title]="'Fórmula: ' + grade.formula"
+                              >Valor: {{ grade.weightedGrade | number: '1.1-1' }}</span>
                             }@if (!last) {<span class="text-slate-400"> · </span>}
                           } @empty {
                             <span class="text-slate-400">{{ recovery && finalGrades().get(row.studentId)?.recoveryRequired === false ? 'Dispensado' : '—' }}</span>
@@ -363,6 +581,7 @@
                         </button>
                       }
                     </td>
+                    }
                   }
                   @if (recovery) {
                     @let result = finalGrades().get(row.studentId);
@@ -387,7 +606,7 @@
                   }
                 </tr>
               } @empty {
-                <tr><td [attr.colspan]="book.columns.length + 3" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Nenhum estudante cadastrado. Use "Adicionar estudantes" para começar.</td></tr>
+                <tr><td [attr.colspan]="columnCount()" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">Nenhum estudante cadastrado. Use "Adicionar estudantes" para começar.</td></tr>
               }
             }
           </tbody>
@@ -395,4 +614,13 @@
       </div>
     }
   </section>
+
+  @if (configTarget(); as target) {
+    <app-work-config-modal
+      [target]="target"
+      (closed)="closeConfig()"
+      (applied)="onConfigApplied(discipline.id)"
+      (changed)="onConfigChanged($event)"
+    />
+  }
 }

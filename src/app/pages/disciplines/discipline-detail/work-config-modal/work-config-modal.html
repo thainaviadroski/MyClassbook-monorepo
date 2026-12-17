@@ -1,0 +1,142 @@
+<dialog
+  #dialog
+  (cancel)="onCancel($event)"
+  (click)="onDialogClick($event)"
+  aria-labelledby="work-config-title"
+  class="m-auto w-full max-w-lg rounded-xl bg-white p-0 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/50 lg:max-w-3xl dark:bg-slate-900 dark:text-slate-100"
+>
+  <form [formGroup]="form" (ngSubmit)="confirm()" class="flex flex-col gap-5 p-6" novalidate>
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 id="work-config-title" class="text-lg font-semibold">Configurar "{{ target().label }}"</h2>
+        <p class="text-slate-500 dark:text-slate-400">Trabalho com parte escrita e apresentação.</p>
+      </div>
+      <button
+        type="button"
+        (click)="close()"
+        [disabled]="running()"
+        aria-label="Fechar"
+        class="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-60 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+      >
+        <span
+          class="block size-5 bg-current mask-[url(/icons/x-mark.svg)] mask-contain mask-center mask-no-repeat"
+          aria-hidden="true"
+        ></span>
+      </button>
+    </div>
+
+    @if (target().mismatch) {
+      <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
+        As notas desta coluna têm configurações diferentes entre alunos. Os campos abaixo trazem a da nota mais recente;
+        confirmar aplica a mesma configuração a todas.
+      </p>
+    }
+
+    <fieldset [disabled]="running() || !!results()" class="flex flex-col gap-4">
+      <app-work-config-fields [form]="form.controls.work" idPrefix="work-config" />
+
+      <label class="flex flex-col gap-1 font-medium">
+        <span>Fórmula <span class="font-normal text-slate-500 dark:text-slate-400">(opcional)</span></span>
+        <input
+          type="text"
+          formControlName="formula"
+          [maxlength]="formulaMaxLength"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Ex.: grade / 10 * academicWorksGrade"
+          [attr.aria-invalid]="!!formulaIssue()"
+          class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono dark:border-slate-700 dark:bg-slate-950"
+        />
+      </label>
+      @if (formulaIssue(); as issue) {
+        <p role="alert" class="text-red-700 dark:text-red-300">{{ issue }}</p>
+      }
+    </fieldset>
+
+    @if (target().entries.length) {
+      <div>
+        <h3 class="mb-2 font-semibold">Prévia das notas</h3>
+        <div class="max-h-72 overflow-auto rounded-md border border-slate-200 dark:border-slate-800">
+          <table id="work-config-preview" class="min-w-full divide-y divide-slate-200 tabular-nums dark:divide-slate-800">
+            <thead class="bg-slate-50 text-left text-xs text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
+              <tr>
+                <th scope="col" class="px-3 py-2">Estudante</th>
+                <th scope="col" class="px-3 py-2">Escrita</th>
+                <th scope="col" class="px-3 py-2">Apresentação</th>
+                <th scope="col" class="px-3 py-2">Nota atual → nova</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+              @for (row of preview(); track row.id) {
+                <tr [class]="row.exceeds ? 'bg-red-50 dark:bg-red-950/30' : ''">
+                  <th scope="row" class="px-3 py-2 text-left font-medium">{{ row.studentName }}</th>
+                  <td class="px-3 py-2">{{ row.written === null ? '—' : (row.written | number: '1.2-2') }}</td>
+                  <td class="px-3 py-2">{{ row.presentation === null ? '—' : (row.presentation | number: '1.2-2') }}</td>
+                  <td class="px-3 py-2 whitespace-nowrap">
+                    {{ row.current | number: '1.2-2' }} → <span class="font-semibold">{{ row.next | number: '1.2-2' }}</span>
+                    @if (row.points !== null) {
+                      <span class="text-xs text-slate-500 dark:text-slate-400"> · Valor: {{ row.points | number: '1.1-2' }}</span>
+                    }
+                    @if (row.outcome !== 'WEIGHTED') {
+                      <span class="block text-xs" [class]="zeroed(row.outcome) ? 'text-red-700 dark:text-red-300' : 'text-amber-700 dark:text-amber-300'">{{ outcomeText(row.outcome) }}</span>
+                    }
+                    @if (row.exceeds) {
+                      <span class="block text-xs text-red-700 dark:text-red-300">Passa do limite dos trabalhos (disponível: {{ row.available | number: '1.2-2' }})</span>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="px-3 py-3 text-slate-500 dark:text-slate-400">Corrija a configuração para ver a prévia.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (exceeding()) {
+          <p class="mt-2 text-red-700 dark:text-red-300">
+            {{ exceeding() }} nota(s) passam do limite dos trabalhos do período e devem ser recusadas pela API.
+          </p>
+        }
+        <p class="mt-2 text-slate-500 dark:text-slate-400">
+          As notas são atualizadas uma a uma. Notas recusadas mantêm a configuração anterior.
+        </p>
+      </div>
+    } @else {
+      <p class="text-slate-500 dark:text-slate-400">Nenhuma nota lançada ainda: a configuração vale para as próximas.</p>
+    }
+
+    <div aria-live="polite">
+      @if (running()) {
+        <p role="status" id="work-config-progress">Atualizando {{ progress() + 1 }}/{{ target().entries.length }}…</p>
+      }
+      @if (results(); as results) {
+        <div id="work-config-summary" role="status">
+          <p class="font-semibold">{{ results.length - failures().length }} de {{ results.length }} atualizadas.</p>
+          @if (failures().length) {
+            <p class="mt-1">Notas recusadas mantêm a configuração anterior:</p>
+            <ul class="mt-1 list-disc pl-5 text-red-700 dark:text-red-300">
+              @for (failure of failures(); track $index) {
+                <li><span class="font-medium">{{ failure.studentName }}:</span> {{ failure.message }}</li>
+              }
+            </ul>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="flex justify-end gap-2 pt-2">
+      <button
+        type="button"
+        (click)="close()"
+        [disabled]="running()"
+        class="rounded-md px-4 py-2 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-white/10"
+      >{{ results() ? 'Fechar' : 'Cancelar' }}</button>
+      @if (!results()) {
+        <button
+          type="submit"
+          [disabled]="running() || form.invalid || !!formulaIssue()"
+          class="rounded-md bg-brand-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >{{ running() ? 'Atualizando…' : target().entries.length ? 'Atualizar ' + target().entries.length + ' nota(s)' : 'Salvar' }}</button>
+      }
+    </div>
+  </form>
+</dialog>
