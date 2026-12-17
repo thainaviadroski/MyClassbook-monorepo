@@ -1,0 +1,91 @@
+<header
+  class="sticky top-0 z-40 bg-brand-900 text-white shadow-md dark:border-b dark:border-white/10 dark:bg-brand-950"
+>
+  <nav class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
+    <a routerLink="/" class="flex items-center gap-2 text-lg font-semibold tracking-tight">
+      <span
+        class="size-7 bg-current text-brand-300 mask-[url(/icons/academic-cap.svg)] mask-contain mask-center mask-no-repeat"
+        aria-hidden="true"
+      ></span>
+      <span>MyClassBook</span>
+    </a>
+
+    <div class="flex items-center gap-4">
+      <div class="hidden items-center gap-1 md:flex">
+        @for (link of links; track link.path) {
+          <a
+            [routerLink]="link.path"
+            routerLinkActive="bg-white/15 text-white"
+            [routerLinkActiveOptions]="{ exact: link.path === '/' }"
+            class="rounded-md px-3 py-2 text-sm font-medium text-brand-100 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            {{ link.label }}
+          </a>
+        }
+      </div>
+
+      <button
+        type="button"
+        role="switch"
+        (click)="themeService.toggle()"
+        [attr.aria-checked]="themeService.theme() === 'dark'"
+        aria-label="Tema escuro"
+        class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full bg-white/20 transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-300 aria-checked:bg-brand-500 aria-checked:hover:bg-brand-400"
+      >
+        <span
+          class="absolute left-0.5 flex size-6 items-center justify-center rounded-full bg-white text-brand-900 shadow transition-transform duration-200"
+          [class.translate-x-5]="themeService.theme() === 'dark'"
+        >
+          @if (themeService.theme() === 'dark') {
+            <span
+              class="size-4 bg-current mask-[url(/icons/sun.svg)] mask-contain mask-center mask-no-repeat"
+              aria-hidden="true"
+            ></span>
+          } @else {
+            <span
+              class="size-4 bg-current mask-[url(/icons/moon.svg)] mask-contain mask-center mask-no-repeat"
+              aria-hidden="true"
+            ></span>
+          }
+        </span>
+      </button>
+
+      <button
+        type="button"
+        (click)="toggleMenu()"
+        [attr.aria-expanded]="menuOpen()"
+        aria-controls="mobile-menu"
+        aria-label="Abrir ou fechar o menu de navegação"
+        class="rounded-md p-2 text-brand-100 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-brand-300 md:hidden"
+      >
+        @if (menuOpen()) {
+          <span
+            class="block size-6 bg-current mask-[url(/icons/x-mark.svg)] mask-contain mask-center mask-no-repeat"
+            aria-hidden="true"
+          ></span>
+        } @else {
+          <span
+            class="block size-6 bg-current mask-[url(/icons/bars-3.svg)] mask-contain mask-center mask-no-repeat"
+            aria-hidden="true"
+          ></span>
+        }
+      </button>
+    </div>
+  </nav>
+
+  @if (menuOpen()) {
+    <div id="mobile-menu" class="border-t border-white/10 px-4 pb-3 pt-2 md:hidden">
+      @for (link of links; track link.path) {
+        <a
+          [routerLink]="link.path"
+          routerLinkActive="bg-white/15 text-white"
+          [routerLinkActiveOptions]="{ exact: link.path === '/' }"
+          (click)="closeMenu()"
+          class="block rounded-md px-3 py-2 text-base font-medium text-brand-100 hover:bg-white/10 hover:text-white"
+        >
+          {{ link.label }}
+        </a>
+      }
+    </div>
+  }
+</header>

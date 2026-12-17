@@ -1,0 +1,206 @@
+<dialog
+  #dialog
+  (cancel)="onCancel($event)"
+  (click)="onDialogClick($event)"
+  aria-labelledby="discipline-form-title"
+  class="m-auto w-full max-w-lg rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 lg:max-w-3xl dark:bg-slate-900 dark:text-slate-100"
+>
+  <form [formGroup]="form" (ngSubmit)="save()" class="flex flex-col gap-5 p-6" novalidate>
+    <div class="flex items-start justify-between gap-4">
+      <h2 id="discipline-form-title" class="text-lg font-semibold">
+        {{ isEdit() ? 'Editar disciplina' : 'Nova disciplina' }}
+      </h2>
+      <button
+        type="button"
+        (click)="close()"
+        aria-label="Fechar"
+        class="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+      >
+        <span
+          class="block size-5 bg-current mask-[url(/icons/x-mark.svg)] mask-contain mask-center mask-no-repeat"
+          aria-hidden="true"
+        ></span>
+      </button>
+    </div>
+
+    @if (error(); as error) {
+      <p
+        role="alert"
+        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+      >
+        {{ error }}
+      </p>
+    }
+
+    @if (loading()) {
+      <div aria-busy="true" class="flex flex-col gap-5">
+        <span class="sr-only">Carregando disciplina…</span>
+        @for (label of ['w-20', 'w-24', 'w-16', 'w-28', 'w-16']; track $index) {
+          <div class="flex flex-col gap-1.5">
+            <app-skeleton class="h-4" [class]="label" />
+            <app-skeleton class="h-9 w-full" />
+          </div>
+        }
+      </div>
+    } @else if (!isEdit() || original()) {
+      <div class="flex flex-col gap-1.5">
+        <label for="discipline-name" class="text-sm font-medium">Disciplina</label>
+        <input
+          id="discipline-name"
+          formControlName="discipline"
+          maxlength="255"
+          autocomplete="off"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
+        />
+        @if (showError('discipline')) {
+          <span class="text-xs text-red-600 dark:text-red-400">Informe a disciplina.</span>
+        }
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="discipline-cod-class" class="text-sm font-medium">Código da turma</label>
+        <input
+          id="discipline-cod-class"
+          formControlName="codClass"
+          maxlength="10"
+          autocomplete="off"
+          aria-describedby="discipline-cod-class-hint"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
+        />
+        @if (showError('codClass')) {
+          <span class="text-xs text-red-600 dark:text-red-400">Informe o código da turma.</span>
+        } @else {
+          <span id="discipline-cod-class-hint" class="text-xs text-slate-500 dark:text-slate-400">
+            Até 10 caracteres, como 042ANS.
+          </span>
+        }
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="discipline-course" class="text-sm font-medium">Curso</label>
+        <select
+          id="discipline-course"
+          formControlName="courseId"
+          (change)="onCourseChange()"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
+        >
+          @if (courses().length === 0) {
+            <option [ngValue]="form.controls.courseId.value" disabled>Carregando cursos…</option>
+          }
+          @for (course of courses(); track course.id) {
+            <option [ngValue]="course.id">{{ course.course }} — {{ course.university }}</option>
+          }
+        </select>
+        @if (showError('courseId')) {
+          <span class="text-xs text-red-600 dark:text-red-400">Selecione o curso.</span>
+        } @else if (movingCourse()) {
+          <span class="text-xs text-amber-700 dark:text-amber-400">
+            A disciplina será transferida para o curso selecionado e sairá da lista atual.
+          </span>
+        }
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="discipline-academic-term" class="text-sm font-medium">Semestre letivo</label>
+        <input
+          id="discipline-academic-term"
+          formControlName="academicTerm"
+          placeholder="2026/2"
+          inputmode="numeric"
+          autocomplete="off"
+          aria-describedby="discipline-academic-term-hint"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
+        />
+        @if (showError('academicTerm')) {
+          <span class="text-xs text-red-600 dark:text-red-400">
+            Informe o ano e o semestre (1 ou 2) no formato 2026/2.
+          </span>
+        } @else {
+          <span id="discipline-academic-term-hint" class="text-xs text-slate-500 dark:text-slate-400">
+            Ano e semestre (1 ou 2), como 2026/2.
+          </span>
+        }
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-3">
+        <label class="flex flex-col gap-1.5 text-sm font-medium">
+          Duração
+          <select formControlName="duration" class="rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
+            <option value="SEMESTER">{{ durationLabels.SEMESTER }}</option>
+            <option value="ANNUAL">{{ durationLabels.ANNUAL }}</option>
+          </select>
+        </label>
+        @if (form.controls.duration.value === 'ANNUAL') {
+          <label class="flex flex-col gap-1.5 text-sm font-medium">
+            Divisão do ano
+            <select formControlName="periodType" class="rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
+              @for (type of annualPeriodTypes; track type) {
+                <option [value]="type">{{ periodLabels[type] }}</option>
+              }
+            </select>
+          </label>
+        }
+        <label class="flex flex-col gap-1.5 text-sm font-medium">
+          Máximo da recuperação
+          <input formControlName="recoveryGrade" type="number" min="0" max="10" step="0.01" inputmode="decimal"
+            class="rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+          @if (showError('recoveryGrade')) {
+            <span class="text-xs text-red-600 dark:text-red-400">Informe um valor de 0 a 10, com até duas casas decimais.</span>
+          }
+        </label>
+      </div>
+
+      <fieldset formArrayName="periods" class="flex flex-col gap-3">
+        <legend class="mb-1.5 text-sm font-medium">
+          Distribuição das notas <span class="font-normal text-slate-500 dark:text-slate-400">(de 0 a 10)</span>
+        </legend>
+        @for (period of form.controls.periods.controls; track period; let index = $index) {
+        <fieldset [formGroupName]="index" class="grid grid-cols-1 gap-3 rounded-md border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-800">
+          <legend class="px-1 text-sm font-medium">{{ index + 1 }}º {{ periodLabels[form.controls.periodType.value] }}</legend>
+          @for (field of gradeFields; track field.name) {
+            <div class="flex flex-col gap-1.5">
+              <label [for]="'discipline-' + index + '-' + field.name" class="text-xs text-slate-600 dark:text-slate-300">
+                {{ field.label }}
+              </label>
+              <input
+                [id]="'discipline-' + index + '-' + field.name"
+                [formControlName]="field.name"
+                type="number"
+                min="0"
+                max="10"
+                step="0.01"
+                inputmode="decimal"
+                placeholder="—"
+                class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950"
+              />
+              @if (period.controls[field.name].invalid && period.controls[field.name].touched) {
+                <span class="text-xs text-red-600 dark:text-red-400">Informe uma nota de 0 a 10, com até duas casas decimais.</span>
+              }
+            </div>
+          }
+          @if (period.hasError('exceedsPeriodLimit') && (period.dirty || period.touched)) {
+            <p class="text-xs text-red-600 sm:col-span-3 dark:text-red-400">O peso da prova somado ao máximo dos trabalhos deve caber no máximo do período.</p>
+          }
+        </fieldset>
+        }
+      </fieldset>
+    }
+
+    <div class="flex justify-end gap-2 pt-2">
+      <button
+        type="button"
+        (click)="close()"
+        class="rounded-md px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+      >
+        Cancelar
+      </button>
+      <button
+        type="submit"
+        [disabled]="saving() || loading() || (isEdit() && !original())"
+        class="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {{ saving() ? 'Salvando…' : 'Salvar' }}
+      </button>
+    </div>
+  </form>
+</dialog>

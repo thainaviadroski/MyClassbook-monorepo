@@ -1,0 +1,104 @@
+<dialog
+  #dialog
+  (cancel)="onCancel($event)"
+  (click)="onDialogClick($event)"
+  aria-labelledby="course-form-title"
+  class="m-auto w-full max-w-lg rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 dark:bg-slate-900 dark:text-slate-100"
+>
+  <form [formGroup]="form" (ngSubmit)="save()" class="flex flex-col gap-5 p-6" novalidate>
+    <div class="flex items-start justify-between gap-4">
+      <h2 id="course-form-title" class="text-lg font-semibold">
+        {{ isEdit() ? 'Editar curso' : 'Novo curso' }}
+      </h2>
+      <button
+        type="button"
+        (click)="close()"
+        aria-label="Fechar"
+        class="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+      >
+        <span
+          class="block size-5 bg-current mask-[url(/icons/x-mark.svg)] mask-contain mask-center mask-no-repeat"
+          aria-hidden="true"
+        ></span>
+      </button>
+    </div>
+
+    @if (error(); as error) {
+      <p
+        role="alert"
+        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+      >
+        {{ error }}
+      </p>
+    }
+
+    @if (loading()) {
+      <div aria-busy="true" class="flex flex-col gap-5">
+        <span class="sr-only">Carregando curso…</span>
+        @for (label of ['w-16', 'w-20', 'w-24']; track label) {
+          <div class="flex flex-col gap-1.5">
+            <app-skeleton class="h-4" [class]="label" />
+            <app-skeleton class="h-9 w-full" />
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="flex flex-col gap-1.5">
+        <label for="course-name" class="text-sm font-medium">Curso</label>
+        <input
+          id="course-name"
+          formControlName="course"
+          maxlength="255"
+          autocomplete="off"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
+        />
+        @if (showError('course')) {
+          <span class="text-xs text-red-600 dark:text-red-400">Informe o curso.</span>
+        }
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="course-university" class="text-sm font-medium">Universidade</label>
+        <input
+          id="course-university"
+          formControlName="university"
+          maxlength="255"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-950"
+        />
+        @if (showError('university')) {
+          <span class="text-xs text-red-600 dark:text-red-400">Informe a universidade.</span>
+        }
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="course-create-by" class="text-sm font-medium">Criado por</label>
+        <input
+          id="course-create-by"
+          formControlName="createBy"
+          maxlength="255"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950"
+        />
+        @if (showError('createBy')) {
+          <span class="text-xs text-red-600 dark:text-red-400">Informe quem criou o curso.</span>
+        }
+      </div>
+    }
+
+    <div class="flex justify-end gap-2 pt-2">
+      <button
+        type="button"
+        (click)="close()"
+        class="rounded-md px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+      >
+        Cancelar
+      </button>
+      <button
+        type="submit"
+        [disabled]="saving() || loading()"
+        class="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {{ saving() ? 'Salvando…' : 'Salvar' }}
+      </button>
+    </div>
+  </form>
+</dialog>

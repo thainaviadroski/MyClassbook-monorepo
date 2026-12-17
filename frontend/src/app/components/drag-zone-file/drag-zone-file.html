@@ -1,0 +1,122 @@
+<div class="flex w-full flex-col gap-3">
+  <label
+    class="group relative flex w-full flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors"
+    [class]="zoneClasses()"
+    (dragenter)="onDragEnter($event)"
+    (dragover)="onDragOver($event)"
+    (dragleave)="onDragLeave($event)"
+    (drop)="onDrop($event)"
+  >
+    <svg
+      class="h-10 w-10 transition-colors"
+      [class]="
+        isDragging() ? 'text-brand-500' : 'text-slate-400 group-hover:text-brand-500 dark:text-slate-500'
+      "
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke-width="1.5"
+      stroke="currentColor"
+      aria-hidden="true"
+    >
+      <path
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"
+      />
+    </svg>
+
+    <div class="flex flex-col gap-1">
+      <p class="text-sm font-medium text-slate-700 dark:text-slate-200">
+        @if (isDragging()) {
+          Solte {{ multiple() ? 'os arquivos' : 'o arquivo' }} aqui
+        } @else {
+          <span class="text-brand-600 dark:text-brand-400">Clique para selecionar</span>
+          ou arraste {{ multiple() ? 'os arquivos' : 'o arquivo' }} aqui
+        }
+      </p>
+      <p class="text-xs text-slate-500 dark:text-slate-400">
+        {{ acceptLabel() }}
+        @if (maxSize() > 0) {
+          · até {{ maxSize() | number }} MB
+        }
+      </p>
+    </div>
+
+    <input
+      type="file"
+      class="sr-only"
+      [attr.accept]="acceptAttr() || null"
+      [multiple]="multiple()"
+      [disabled]="disabled()"
+      (change)="onInputChange($event)"
+    />
+  </label>
+
+  @if (errors().length) {
+    <ul
+      class="flex flex-col gap-1 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+      role="alert"
+    >
+      @for (error of errors(); track $index) {
+        <li>{{ error.message }}</li>
+      }
+    </ul>
+  }
+
+  @if (files().length) {
+    <ul class="flex flex-col gap-2">
+      @for (file of files(); track file.name + file.size + file.lastModified; let i = $index) {
+        <li
+          class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div class="flex min-w-0 items-center gap-3">
+            <svg
+              class="h-5 w-5 shrink-0 text-brand-500"
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="1.5"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"
+              />
+            </svg>
+            <div class="flex min-w-0 flex-col">
+              <span class="truncate text-sm font-medium text-slate-700 dark:text-slate-200">
+                {{ file.name }}
+              </span>
+              <span class="text-xs text-slate-500 dark:text-slate-400">
+                {{ formatSize(file.size) }}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-red-600 disabled:pointer-events-none dark:hover:bg-slate-800"
+            [disabled]="disabled()"
+            [attr.aria-label]="'Remover ' + file.name"
+            (click)="removeFile(i)"
+          >
+            <svg
+              class="h-4 w-4"
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="2"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</div>
