@@ -46,6 +46,11 @@ public class Grades {
     @Column(name = "formula", length = 200)
     private String formula;
 
+    // Optional written part + presentation of an academic work; when present, grade is calculated from it
+    // (see WorkGradeCalculator). Hibernate loads it as null when all its columns are null
+    @Embedded
+    private GradeComposition composition;
+
     @Column(name = "description", length = 100)
     private String description;
 
@@ -64,6 +69,7 @@ public class Grades {
         this.type = builder.type;
         this.period = builder.period;
         this.formula = builder.formula;
+        this.composition = builder.composition;
         this.description = builder.description;
     }
 
@@ -127,6 +133,14 @@ public class Grades {
         this.formula = formula;
     }
 
+    public GradeComposition getComposition() {
+        return composition;
+    }
+
+    public void setComposition(GradeComposition composition) {
+        this.composition = composition;
+    }
+
     public String getDescription() {
         return description;
     }
@@ -152,6 +166,7 @@ public class Grades {
         private GradeType type;
         private Integer period;
         private String formula;
+        private GradeComposition composition;
         private String description;
 
         private Builder() {
@@ -189,6 +204,11 @@ public class Grades {
 
         public Builder formula(String formula) {
             this.formula = formula;
+            return this;
+        }
+
+        public Builder composition(GradeComposition composition) {
+            this.composition = composition;
             return this;
         }
 

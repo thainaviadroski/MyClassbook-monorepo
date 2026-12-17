@@ -60,6 +60,7 @@ public class StudentsService {
 
     @Transactional
     public StudentsResponse create(StudentsCreateRequest request) {
+        disciplinesRepository.lockAcademicWrites();
         Students student = studentsRepository.save(studentsMapper.toEntity(request));
         log.info("event=STUDENT_CREATED studentId={}", student.getId());
         return studentsMapper.toResponse(student);
@@ -67,6 +68,7 @@ public class StudentsService {
 
     @Transactional
     public List<StudentsResponse> importCsv(Long disciplineId, MultipartFile file) {
+        disciplinesRepository.lockAcademicWrites();
         log.info("event=STUDENTS_IMPORT_STARTED disciplineId={} fileSizeBytes={}",
                 disciplineId, file == null ? 0 : file.getSize());
         Disciplines discipline = disciplinesRepository.findById(disciplineId)
@@ -162,6 +164,7 @@ public class StudentsService {
 
     @Transactional
     public StudentsResponse update(Long id, StudentsUpdateRequest request) {
+        disciplinesRepository.lockAcademicWrites();
         Students student = getStudent(id);
         studentsMapper.updateEntity(student, request);
         log.info("event=STUDENT_UPDATED studentId={}", id);
@@ -170,6 +173,7 @@ public class StudentsService {
 
     @Transactional
     public void delete(Long id) {
+        disciplinesRepository.lockAcademicWrites();
         studentsRepository.delete(getStudent(id));
         log.info("event=STUDENT_DELETED studentId={}", id);
     }

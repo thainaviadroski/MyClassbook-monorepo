@@ -21,6 +21,9 @@ public record GradesResponse(
         GradeType type,
         @Schema(description = GradeDocs.FORMULA, example = "grade / 10 * 2", nullable = true)
         String formula,
+        @Schema(description = "Written part + presentation of the work and how grade was calculated from them; "
+                + "null for a grade without composition", nullable = true)
+        GradeCompositionResponse composition,
         String description,
         LocalDateTime created
 ) {

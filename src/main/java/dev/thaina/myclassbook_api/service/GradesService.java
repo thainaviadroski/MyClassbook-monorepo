@@ -6,6 +6,7 @@ import dev.thaina.myclassbook_api.dto.grades.GradesUpdateRequest;
 import dev.thaina.myclassbook_api.dto.grades.PeriodFinalGradeResponse;
 import dev.thaina.myclassbook_api.dto.grades.StudentFinalGradeResponse;
 import dev.thaina.myclassbook_api.entities.Disciplines;
+import dev.thaina.myclassbook_api.entities.GradeComposition;
 import dev.thaina.myclassbook_api.entities.GradeDistributions;
 import dev.thaina.myclassbook_api.entities.Grades;
 import dev.thaina.myclassbook_api.entities.Students;
@@ -74,12 +75,14 @@ public class GradesService {
 
     @Transactional
     public GradesResponse create(GradesCreateRequest request) {
+        disciplinesRepository.lockAcademicWrites();
         Students student = getStudent(request.studentId());
         Disciplines discipline = getDiscipline(request.disciplineId());
 
         Grades newGrade = gradesMapper.toEntity(request, student, discipline);
         ensureValidPeriod(newGrade);
         ensureValidFormula(newGrade);
+        ensureValidComposition(newGrade, request.grade() != null);
         ensureWithinDisciplineLimits(newGrade);
         enrollIfNeeded(student, discipline);
         Grades grade = gradesRepository.save(newGrade);
@@ -90,6 +93,7 @@ public class GradesService {
 
     @Transactional
     public GradesResponse update(Long id, GradesUpdateRequest request) {
+        disciplinesRepository.lockAcademicWrites();
         Grades grade = getGrade(id);
 
         // Moving a grade to another student and/or discipline: the student is enrolled in the target discipline if needed
@@ -112,9 +116,14 @@ public class GradesService {
         if (!grade.getType().isAcademicWork() && request.formula() == null) {
             grade.setFormula(null);
         }
+        // ...and its composition (written part + presentation), unless the request sends one
+        if (!grade.getType().isAcademicWork() && request.composition() == null) {
+            grade.setComposition(null);
+        }
         // Checked before any query, so an invalid period or formula never reaches the database through an auto flush
         ensureValidPeriod(grade);
         ensureValidFormula(grade);
+        ensureValidComposition(grade, request.grade() != null);
         ensureWithinDisciplineLimits(grade);
 
         // Flush now so constraint violations surface here (mapped to 409) instead of failing at commit
@@ -162,6 +171,7 @@ public class GradesService {
 
     @Transactional
     public void delete(Long id) {
+        disciplinesRepository.lockAcademicWrites();
         gradesRepository.delete(getGrade(id));
         log.info("event=GRADE_DELETED gradeId={}", id);
     }
@@ -239,6 +249,47 @@ public class GradesService {
                     grade.getStudent().getId(), grade.getDiscipline().getId(), formula);
             throw e;
         }
+    }
+
+    /**
+     * A composition (written part + presentation, see {@link WorkGradeCalculator}) is optional and only for academic
+     * works. The grade's value comes either from the request or from the composition, never both: with a composition,
+     * grade is calculated here (0 to 10, 2 decimals), before the period limits are checked against it, and the
+     * custom formula, if any, applies to that value.
+     *
+     * @param gradeSent whether the request itself sent a grade value
+     */
+    private void ensureValidComposition(Grades grade, boolean gradeSent) {
+        GradeComposition composition = grade.getComposition();
+        if (composition == null) {
+            if (grade.getGrade() == null) {
+                rejectComposition(grade, "GRADE_REQUIRED", "grade is required unless a composition "
+                        + "(written part + presentation) is sent");
+            }
+            return;
+        }
+        if (!grade.getType().isAcademicWork()) {
+            rejectComposition(grade, "COMPOSITION_NOT_ALLOWED", "Only academic works ("
+                    + GradeType.ACADEMIC_WORK_TYPES + ") take a composition; " + grade.getType()
+                    + " grades are calculated by the discipline rules");
+        }
+        if (gradeSent) {
+            rejectComposition(grade, "GRADE_WITH_COMPOSITION", "grade is calculated from the composition "
+                    + "(written part + presentation) and cannot be sent with it; change the composition instead");
+        }
+        try {
+            grade.setGrade(WorkGradeCalculator.calculate(GradesMapper.toCalculatorInput(composition)).finalScore());
+        } catch (WorkGradeCalculator.InvalidWorkGradeException e) {
+            log.warn("event=GRADE_REJECTED reason=INVALID_COMPOSITION studentId={} disciplineId={} detail={}",
+                    grade.getStudent().getId(), grade.getDiscipline().getId(), e.getMessage());
+            throw e;
+        }
+    }
+
+    private void rejectComposition(Grades grade, String reason, String message) {
+        log.warn("event=GRADE_REJECTED reason={} studentId={} disciplineId={} type={}",
+                reason, grade.getStudent().getId(), grade.getDiscipline().getId(), grade.getType());
+        throw new BusinessRuleException(message);
     }
 
     private void rejectPeriod(Grades grade, String reason, String message) {

@@ -1,14 +1,18 @@
 package dev.thaina.myclassbook_api.service;
 
+import dev.thaina.myclassbook_api.dto.grades.GradeCompositionRequest;
 import dev.thaina.myclassbook_api.dto.grades.GradesCreateRequest;
 import dev.thaina.myclassbook_api.dto.grades.GradesResponse;
 import dev.thaina.myclassbook_api.dto.grades.GradesUpdateRequest;
 import dev.thaina.myclassbook_api.dto.grades.PeriodFinalGradeResponse;
 import dev.thaina.myclassbook_api.dto.grades.StudentFinalGradeResponse;
 import dev.thaina.myclassbook_api.entities.Disciplines;
+import dev.thaina.myclassbook_api.entities.GradeComposition;
 import dev.thaina.myclassbook_api.entities.Grades;
 import dev.thaina.myclassbook_api.entities.Students;
 import dev.thaina.myclassbook_api.entities.enums.GradeType;
+import dev.thaina.myclassbook_api.entities.enums.MissingPartPolicy;
+import dev.thaina.myclassbook_api.entities.enums.WorkRequirementMode;
 import dev.thaina.myclassbook_api.exceptions.BusinessRuleException;
 import dev.thaina.myclassbook_api.mappers.GradesMapper;
 import dev.thaina.myclassbook_api.repositories.DisciplinesRepository;
@@ -79,7 +83,156 @@ class GradesServiceTest {
     }
 
     private GradesCreateRequest request(GradeType type, String grade, Integer period, String formula) {
-        return new GradesCreateRequest(STUDENT_ID, DISCIPLINE_ID, bd(grade), type, period, formula, null);
+        return new GradesCreateRequest(STUDENT_ID, DISCIPLINE_ID, bd(grade), type, period, formula, null, null);
+    }
+
+    private static GradeCompositionRequest composition(String written, String presentation,
+                                                       WorkRequirementMode mode, MissingPartPolicy policy) {
+        return new GradeCompositionRequest(written == null ? null : bd(written),
+                presentation == null ? null : bd(presentation), bd("0.6"), bd("0.4"), mode, policy, null);
+    }
+
+    private GradesCreateRequest workRequest(GradeType type, GradeCompositionRequest composition, String formula) {
+        return new GradesCreateRequest(STUDENT_ID, DISCIPLINE_ID, null, type, 1, formula, null, composition);
+    }
+
+    @Test
+    @DisplayName("Work with composition stores the calculated grade and returns the breakdown")
+    void compositionCalculatesTheGrade() {
+        withDiscipline("6", "4", "10");
+
+        GradesResponse response = service.create(workRequest(GradeType.PROJECT,
+                composition("8", null, WorkRequirementMode.WRITTEN_REQUIRED_ONLY,
+                        MissingPartPolicy.REDISTRIBUTE_TO_PRESENT), "grade / 10 * academicWorksGrade"));
+
+        assertThat(response.grade()).isEqualByComparingTo("8.00");
+        // The formula applies to the calculated grade: 8 / 10 × 4
+        assertThat(response.weightedGrade()).hasToString("3.2");
+        assertThat(response.composition().outcome())
+                .isEqualTo(WorkGradeCalculator.Outcome.OPTIONAL_MISSING_REDISTRIBUTED);
+        assertThat(response.composition().presentationScore()).isNull();
+        assertThat(response.composition().zeroCountsAsMissing()).isFalse();
+        verify(gradesRepository).save(argThat(g -> g.getGrade().compareTo(bd("8")) == 0
+                && g.getComposition().getRequirementMode() == WorkRequirementMode.WRITTEN_REQUIRED_ONLY));
+    }
+
+    @Test
+    @DisplayName("Composition with a missing required part stores grade 0")
+    void compositionWithMissingRequiredPartIsZero() {
+        withDiscipline("6", "4", "10");
+
+        GradesResponse response = service.create(workRequest(GradeType.ASSIGNMENT,
+                composition("4", null, WorkRequirementMode.BOTH_REQUIRED, null), null));
+
+        assertThat(response.grade()).isEqualByComparingTo("0");
+        assertThat(response.composition().outcome()).isEqualTo(WorkGradeCalculator.Outcome.ZEROED_REQUIRED_MISSING);
+    }
+
+    @Test
+    @DisplayName("Calculated grade of a composition counts towards the period academic works limit")
+    void compositionCountsTowardsThePeriodLimit() {
+        withDiscipline("6", "4", "10");
+
+        // 8 × 0.6 + 6 × 0.4 = 7.2 points, above academicWorksGrade 4
+        assertThatThrownBy(() -> service.create(workRequest(GradeType.ASSIGNMENT,
+                composition("8", "6", WorkRequirementMode.BOTH_REQUIRED, null), null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("would total 7.2");
+        verify(gradesRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Composition on an EXAM grade is rejected")
+    void compositionOnExamIsRejected() {
+        withDiscipline("6", "4", "10");
+
+        assertThatThrownBy(() -> service.create(workRequest(GradeType.EXAM,
+                composition("8", "6", WorkRequirementMode.BOTH_REQUIRED, null), null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Only academic works")
+                .hasMessageContaining("take a composition");
+    }
+
+    @Test
+    @DisplayName("Grade and composition sent together are rejected")
+    void gradeWithCompositionIsRejected() {
+        withDiscipline("6", "4", "10");
+
+        assertThatThrownBy(() -> service.create(new GradesCreateRequest(STUDENT_ID, DISCIPLINE_ID, bd("2"),
+                GradeType.ASSIGNMENT, 1, null, null,
+                composition("2", "2", WorkRequirementMode.BOTH_REQUIRED, null))))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("cannot be sent with it");
+    }
+
+    @Test
+    @DisplayName("Neither grade nor composition is rejected")
+    void gradeOrCompositionIsRequired() {
+        withDiscipline("6", "4", "10");
+
+        assertThatThrownBy(() -> service.create(workRequest(GradeType.ASSIGNMENT, null, null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("grade is required unless a composition");
+    }
+
+    @Test
+    @DisplayName("Invalid composition (policy missing for an optional part) is rejected before saving")
+    void invalidCompositionIsRejected() {
+        withDiscipline("6", "4", "10");
+
+        assertThatThrownBy(() -> service.create(workRequest(GradeType.ASSIGNMENT,
+                composition("2", null, WorkRequirementMode.WRITTEN_REQUIRED_ONLY, null), null)))
+                .isInstanceOf(WorkGradeCalculator.InvalidWorkGradeException.class)
+                .hasMessageContaining("missingPartPolicy is required");
+        verify(gradesRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("PATCH with a composition replaces it and recalculates the grade")
+    void patchReplacesTheComposition() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        Grades work = grade(10L, student, discipline, GradeType.ASSIGNMENT, "0");
+        work.setComposition(new GradeComposition(null, bd("3"), bd("0.6"), bd("0.4"),
+                WorkRequirementMode.WRITTEN_REQUIRED_ONLY, MissingPartPolicy.FIXED_WEIGHT, false));
+        when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
+
+        // The written part arrives later
+        GradesResponse response = service.update(10L, new GradesUpdateRequest(null, null, null, null, null, null,
+                null, composition("4", "3", WorkRequirementMode.WRITTEN_REQUIRED_ONLY, MissingPartPolicy.FIXED_WEIGHT)));
+
+        assertThat(response.grade()).isEqualByComparingTo("3.60");
+        assertThat(response.composition().outcome()).isEqualTo(WorkGradeCalculator.Outcome.WEIGHTED);
+    }
+
+    @Test
+    @DisplayName("PATCH grade of a work with composition is rejected")
+    void patchGradeOfComposedWorkIsRejected() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        Grades work = grade(10L, student, discipline, GradeType.ASSIGNMENT, "2");
+        work.setComposition(new GradeComposition(bd("2"), bd("2"), bd("0.6"), bd("0.4"),
+                WorkRequirementMode.BOTH_REQUIRED, null, false));
+        when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
+
+        assertThatThrownBy(() -> service.update(10L,
+                new GradesUpdateRequest(null, null, bd("3"), null, null, null, null, null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("change the composition instead");
+    }
+
+    @Test
+    @DisplayName("Changing a work with composition to EXAM clears the composition")
+    void patchingAComposedWorkToExamClearsTheComposition() {
+        Disciplines discipline = withDiscipline("6", "4", "10");
+        Grades work = grade(10L, student, discipline, GradeType.ASSIGNMENT, "2");
+        work.setComposition(new GradeComposition(bd("2"), bd("2"), bd("0.6"), bd("0.4"),
+                WorkRequirementMode.BOTH_REQUIRED, null, false));
+        when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
+
+        GradesResponse response = service.update(10L,
+                new GradesUpdateRequest(null, null, bd("8"), GradeType.EXAM, null, null, null, null));
+
+        assertThat(response.composition()).isNull();
+        assertThat(response.weightedGrade()).hasToString("4.8");
     }
 
     @Test
@@ -149,7 +302,7 @@ class GradesServiceTest {
         when(gradesRepository.findById(10L)).thenReturn(Optional.of(exam));
 
         GradesResponse response = service.update(10L,
-                new GradesUpdateRequest(null, null, bd("9"), null, null, null, null));
+                new GradesUpdateRequest(null, null, bd("9"), null, null, null, null, null));
 
         assertThat(response.grade()).isEqualByComparingTo("9");
         assertThat(response.weightedGrade()).hasToString("5.4");
@@ -286,7 +439,7 @@ class GradesServiceTest {
         when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
 
         GradesResponse response = service.update(10L,
-                new GradesUpdateRequest(null, null, null, null, null, "grade / 4", null));
+                new GradesUpdateRequest(null, null, null, null, null, "grade / 4", null, null));
 
         assertThat(response.formula()).isEqualTo("grade / 4");
         assertThat(response.weightedGrade()).hasToString("2.0");
@@ -301,7 +454,7 @@ class GradesServiceTest {
         when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
 
         GradesResponse response = service.update(10L,
-                new GradesUpdateRequest(null, null, null, null, null, "", null));
+                new GradesUpdateRequest(null, null, null, null, null, "", null, null));
 
         assertThat(response.formula()).isNull();
         assertThat(response.weightedGrade()).hasToString("3.0");
@@ -316,7 +469,7 @@ class GradesServiceTest {
         when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
 
         GradesResponse response = service.update(10L,
-                new GradesUpdateRequest(null, null, null, GradeType.EXAM, null, null, null));
+                new GradesUpdateRequest(null, null, null, GradeType.EXAM, null, null, null, null));
 
         assertThat(response.type()).isEqualTo(GradeType.EXAM);
         assertThat(response.formula()).isNull();
@@ -395,7 +548,7 @@ class GradesServiceTest {
         when(gradesRepository.findById(10L)).thenReturn(Optional.of(work));
 
         GradesResponse response = service.update(10L,
-                new GradesUpdateRequest(null, null, null, GradeType.RECOVERY, null, null, null));
+                new GradesUpdateRequest(null, null, null, GradeType.RECOVERY, null, null, null, null));
 
         assertThat(response.type()).isEqualTo(GradeType.RECOVERY);
         assertThat(response.period()).isNull();

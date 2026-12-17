@@ -200,6 +200,57 @@ class GradesControllerTest {
     }
 
     @Test
+    @DisplayName("POST /grades work with composition returns 201 with the calculated grade and the breakdown")
+    void workWithCompositionIsAccepted() throws Exception {
+        withDiscipline("6", "4", "10");
+
+        mockMvc.perform(post("/api/v1/grades").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"studentId": %d, "disciplineId": %d, "type": "PROJECT", "period": 1,
+                         "formula": "grade / 10 * academicWorksGrade",
+                         "composition": {"writtenScore": 7, "presentationScore": null,
+                                         "writtenWeight": 0.6, "presentationWeight": 0.4,
+                                         "requirementMode": "WRITTEN_REQUIRED_ONLY",
+                                         "missingPartPolicy": "FIXED_WEIGHT"}}
+                        """.formatted(STUDENT_ID, DISCIPLINE_ID)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.grade").value(4.2))
+                .andExpect(jsonPath("$.weightedGrade").value(1.7))
+                .andExpect(jsonPath("$.composition.outcome").value("OPTIONAL_MISSING_FIXED_WEIGHT"))
+                .andExpect(jsonPath("$.composition.presentationScore").value(nullValue()))
+                .andExpect(jsonPath("$.composition.reason", containsString("Presentation not done")));
+    }
+
+    @Test
+    @DisplayName("POST /grades with a composition score above 10 returns 400")
+    void compositionScoreAboveTenIsRejected() throws Exception {
+        withDiscipline("6", "4", "10");
+
+        mockMvc.perform(post("/api/v1/grades").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"studentId": %d, "disciplineId": %d, "type": "ASSIGNMENT", "period": 1,
+                         "composition": {"writtenScore": 10.5, "presentationScore": 5,
+                                         "writtenWeight": 0.6, "presentationWeight": 0.4,
+                                         "requirementMode": "BOTH_REQUIRED"}}
+                        """.formatted(STUDENT_ID, DISCIPLINE_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields['composition.writtenScore']").exists());
+    }
+
+    @Test
+    @DisplayName("POST /grades with an invalid composition rule returns 422")
+    void compositionPolicyWithBothRequiredIsRejected() throws Exception {
+        withDiscipline("6", "4", "10");
+
+        mockMvc.perform(post("/api/v1/grades").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"studentId": %d, "disciplineId": %d, "type": "ASSIGNMENT", "period": 1,
+                         "composition": {"writtenScore": 1, "presentationScore": 1,
+                                         "writtenWeight": 0.6, "presentationWeight": 0.4,
+                                         "requirementMode": "BOTH_REQUIRED", "missingPartPolicy": "FIXED_WEIGHT"}}
+                        """.formatted(STUDENT_ID, DISCIPLINE_ID)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.message", containsString("does not apply to BOTH_REQUIRED")));
+    }
+
+    @Test
     @DisplayName("POST /grades recovery without period returns 201")
     void recoveryWithoutPeriodIsAccepted() throws Exception {
         withDiscipline("6", "4", "10");

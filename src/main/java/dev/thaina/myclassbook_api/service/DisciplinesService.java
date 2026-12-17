@@ -120,6 +120,7 @@ public class DisciplinesService {
 
     @Transactional
     public DisciplinesResponse update(Long id, DisciplinesUpdateRequest request) {
+        disciplinesRepository.lockAcademicWrites();
         Disciplines discipline = getDiscipline(id);
         boolean gradingChanged = request.gradeDistributions() != null || request.recoveryGrade() != null;
         DisciplineDuration duration = request.duration() != null ? request.duration() : discipline.getDuration();
@@ -331,6 +332,7 @@ public class DisciplinesService {
 
     @Transactional
     public void delete(Long id) {
+        disciplinesRepository.lockAcademicWrites();
         // grade_distributions and grades are removed by the database (ON DELETE CASCADE)
         disciplinesRepository.delete(getDiscipline(id));
         log.info("event=DISCIPLINE_DELETED disciplineId={}", id);
@@ -350,6 +352,7 @@ public class DisciplinesService {
     // Enrolls a student in the discipline (disciplines_students); enrolling twice is a no-op
     @Transactional
     public StudentsResponse enrollStudent(Long id, Long studentId) {
+        disciplinesRepository.lockAcademicWrites();
         Disciplines discipline = getDiscipline(id);
         Students student = getStudent(studentId);
         boolean added = discipline.getStudents().add(student);
@@ -360,6 +363,7 @@ public class DisciplinesService {
     // Removes the enrollment; the student's grades in this discipline are deleted with it (fk_grades_enrollment cascade)
     @Transactional
     public void unenrollStudent(Long id, Long studentId) {
+        disciplinesRepository.lockAcademicWrites();
         Disciplines discipline = getDiscipline(id);
         Students student = getStudent(studentId);
         if (!discipline.getStudents().remove(student)) {
